@@ -1,0 +1,640 @@
+"use client";
+
+import React, { useState } from "react";
+import { useRouter } from "next/navigation";
+import { CrmShell } from "@/components/CrmShell";
+import { StatusBadge } from "@/components/StatusBadge";
+import { SessionUser } from "@/lib/auth/session";
+import {
+  Admission,
+  ClassBooking,
+  CourseProgress,
+  FeePayment,
+  PaymentMode,
+  Student,
+} from "@/types/crm";
+import {
+  formatDateDisplay,
+  formatINR,
+  formatMobileDisplay,
+  getInitials,
+} from "@/lib/format";
+import { downloadFeeReceiptPdf } from "@/lib/pdf";
+
+interface AdmissionsClientProps {
+  user: SessionUser;
+  today: string;
+  initialStudents: Student[];
+  initialAdmissions: Admission[];
+  initialPayments: FeePayment[];
+  progressList: CourseProgress[];
+  bookings: ClassBooking[];
+}
+
+export function AdmissionsClient({
+  user,
+  today,
+  initialStudents,
+  initialAdmissions,
+  initialPayments,
+  progressList,
+  bookings,
+}: AdmissionsClientProps) {
+  const router = useRouter();
+  const [students, setStudents] = useState<Student[]>(initialStudents);
+  const [admissions, setAdmissions] = useState<Admission[]>(initialAdmissions);
+  const [payments, setPayments] = useState<FeePayment[]>(initialPayments);
+
+  const [search, setSearch] = useState("");
+  const [feeFilter, setFeeFilter] = useState<"all" | "due" | "paid">("all");
+  const [selectedStudentId, setSelectedStudentId] = useState(
+    initialStudents[0]?.id || ""
+  );
+
+  // Payment form state
+  const selectedStudent =
+    students.find((s) => s.id === selectedStudentId) || students[0];
+  const selectedAdmission = admissions.find(
+    (a) => a.studentId === selectedStudent?.id
+  );
+  const selectedProgress = progressList.find(
+    (p) => p.studentId === selectedStudent?.id
+  );
+  const studentPayments = payments.filter(
+    (p) => p.studentId === selectedStudent?.id
+  );
+  const studentBookings = bookings.filter(
+    (b) => b.studentId === selectedStudent?.id
+  );
+
+  const [payAmount, setPayAmount] = useState(
+    String(selectedAdmission?.balance || 0)
+  );
+  const [payMode, setPayMode] = useState<PaymentMode>("UPI / GPay");
+  const [payRef, setPayRef] = useState("");
+  const [payRemarks, setPayRemarks] = useState("");
+  const [payToast, setPayToast] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  // Edit student details state
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState(selectedStudent?.fullName || "");
+  const [editMobile, setEditMobile] = useState(selectedStudent?.mobile || "");
+  const [editAddress, setEditAddress] = useState(selectedStudent?.address || "");
+  const [editEmail, setEditEmail] = useState(selectedStudent?.email || "");
+  const [editStatus, setEditStatus] = useState<Student["status"]>(
+    selectedStudent?.status || "Active"
+  );
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editToast, setEditToast] = useState<string | null>(null);
+
+  function selectStudent(stu: Student) {
+    setSelectedStudentId(stu.id);
+    const adm = admissions.find((a) => a.studentId === stu.id);
+    setPayAmount(String(adm?.balance ?? 0));
+    setPayToast(null);
+    setPayError(null);
+    setEditOpen(false);
+    setEditError(null);
+    setEditToast(null);
+  }
+
+  function openEditStudent(stu: Student) {
+    setEditName(stu.fullName);
+    setEditMobile(stu.mobile);
+    setEditAddress(stu.address);
+    setEditEmail(stu.email || "");
+    setEditStatus(stu.status);
+    setEditError(null);
+    setEditToast(null);
+    setEditOpen(true);
+  }
+
+  async function handleSaveStudentEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedStudent) return;
+    setEditError(null);
+    setEditToast(null);
+
+    const res = await fetch("/api/admissions", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentId: selectedStudent.id,
+        fullName: editName,
+        mobile: editMobile,
+        address: editAddress,
+        email: editEmail,
+        status: editStatus,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setEditError(data.error || "Unable to update student details");
+      return;
+    }
+
+    setStudents((prev) =>
+      prev.map((s) => (s.id === data.student.id ? data.student : s))
+    );
+    setPayments((prev) =>
+      prev.map((p) =>
+        p.studentId === data.student.id
+          ? {
+              ...p,
+              studentName: data.student.fullName,
+              registerNumber: data.student.registerNumber,
+            }
+          : p
+      )
+    );
+    setEditOpen(false);
+    setEditToast("Student details updated.");
+    router.refresh();
+  }
+
+  const totalPendingAmount = admissions.reduce((s, a) => s + a.balance, 0);
+  const dueStudentsCount = admissions.filter((a) => a.balance > 0).length;
+
+  const filteredStudents = students.filter((stu) => {
+    const adm = admissions.find((a) => a.studentId === stu.id);
+    const q = search.trim().toLowerCase();
+    const matchesQ =
+      !q ||
+      stu.fullName.toLowerCase().includes(q) ||
+      stu.registerNumber.toLowerCase().includes(q) ||
+      stu.mobile.includes(q) ||
+      (stu.email || "").toLowerCase().includes(q);
+    if (!matchesQ) return false;
+    if (feeFilter === "due") return (adm?.balance ?? 0) > 0;
+    if (feeFilter === "paid") return (adm?.balance ?? 0) === 0;
+    return true;
+  });
+
+  async function handleRecordPayment(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedStudent) return;
+    setPayToast(null);
+    setPayError(null);
+
+    const res = await fetch("/api/payments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        studentId: selectedStudent.id,
+        amount: Number(payAmount),
+        paymentMode: payMode,
+        referenceNumber: payRef,
+        remarks: payRemarks,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setPayError(data.error || "Unable to record payment");
+      return;
+    }
+    setPayments((prev) => [data.payment, ...prev]);
+    setAdmissions((prev) =>
+      prev.map((a) => (a.id === data.admission.id ? data.admission : a))
+    );
+    setPayAmount(String(data.admission.balance));
+    setPayRef("");
+    setPayRemarks("");
+    setPayToast(`Receipt ${data.payment.receiptNumber} recorded & linked to income ledger.`);
+    router.refresh();
+  }
+
+  return (
+    <CrmShell
+      title="Admissions & fees"
+      subtitle={`${formatDateDisplay(today)} · Student records & fee balances (admitted via Enquiries)`}
+      user={user}
+      searchValue={search}
+      onSearchChange={setSearch}
+      searchPlaceholder="Search register no. or name..."
+    >
+      {/* Quick-Action Cards */}
+      <section aria-label="Quick actions" className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
+        <button
+          type="button"
+          onClick={() => setFeeFilter("paid")}
+          className={`h-full text-left bg-light-surface-container-lowest shadow-sm hover:shadow-md hover:-translate-y-0.5 rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-state-change ${
+            feeFilter === "paid"
+              ? "border-2 border-light-primary ring-2 ring-light-primary/15"
+              : "border border-light-outline-variant hover:border-light-primary"
+          }`}
+        >
+          <span className="w-11 h-11 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">verified</span>
+          </span>
+          <div className="min-w-0">
+            <p className="font-headline text-label-lg text-light-on-surface">Fully paid ({students.length - dueStudentsCount})</p>
+            <p className="font-body text-body-sm text-light-on-surface-variant">Zero balance students</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFeeFilter("due")}
+          className={`h-full text-left bg-light-surface-container-lowest shadow-sm hover:shadow-md hover:-translate-y-0.5 rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-state-change ${
+            feeFilter === "due"
+              ? "border-2 border-light-primary ring-2 ring-light-primary/15"
+              : "border border-light-outline-variant hover:border-light-primary"
+          }`}
+        >
+          <span className="w-11 h-11 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">pending_actions</span>
+          </span>
+          <div className="min-w-0">
+            <p className="font-headline text-label-lg text-light-on-surface tabular-nums">
+              Balance due ({dueStudentsCount})
+            </p>
+            <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              Filter {formatINR(totalPendingAmount)} pending
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setFeeFilter("all")}
+          className={`h-full text-left bg-light-surface-container-lowest shadow-sm hover:shadow-md hover:-translate-y-0.5 rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-state-change ${
+            feeFilter === "all"
+              ? "border-2 border-light-primary ring-2 ring-light-primary/15"
+              : "border border-light-outline-variant hover:border-light-primary"
+          }`}
+        >
+          <span className="w-11 h-11 rounded-md bg-light-secondary-container text-light-primary flex items-center justify-center shrink-0">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">school</span>
+          </span>
+          <div className="min-w-0">
+            <p className="font-headline text-label-lg text-light-on-surface tabular-nums">
+              Show all ({students.length})
+            </p>
+            <p className="font-body text-body-sm text-light-on-surface-variant">View full student register</p>
+          </div>
+        </button>
+      </section>
+
+      {/* Master-Detail Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+        <section className="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden">
+          <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-low/50 flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 className="font-headline text-headline-sm text-light-on-surface">
+                Student register &amp; fee ledger
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Click any student row to inspect profile, receipts, or record a payment
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-white border border-light-outline-variant font-label text-label-sm text-light-on-surface tabular-nums">
+              Showing {filteredStudents.length} students
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Student &amp; reg. no.</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Course</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Paid / Total</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Balance</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant">
+                {filteredStudents.map((stu) => {
+                  const adm = admissions.find((a) => a.studentId === stu.id);
+                  const active = selectedStudent?.id === stu.id;
+                  const balance = adm?.balance ?? 0;
+                  return (
+                    <tr
+                      key={stu.id}
+                      onClick={() => selectStudent(stu)}
+                      className={`cursor-pointer transition-colors duration-state-change ${
+                        active
+                          ? "bg-light-secondary-container/50 border-l-4 border-l-light-primary"
+                          : "hover:bg-light-surface-container-low/75"
+                      }`}
+                    >
+                      <td className="px-gutter-md py-gutter-sm whitespace-nowrap">
+                        <div className="flex items-center gap-gutter-sm">
+                          <span
+                            className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${
+                              active
+                                ? "bg-light-primary text-light-on-primary"
+                                : "bg-light-secondary-container text-light-primary"
+                            }`}
+                          >
+                            {getInitials(stu.fullName)}
+                          </span>
+                          <div>
+                            <p className="font-label text-label-lg text-light-on-surface">{stu.fullName}</p>
+                            <p className="font-mono text-mono-sm text-light-primary tabular-nums">
+                              {formatMobileDisplay(stu.registerNumber)}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface whitespace-nowrap">
+                        {adm?.courseName || "—"}
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface tabular-nums whitespace-nowrap">
+                        {formatINR(adm?.amountPaid ?? 0)} / {formatINR(adm?.totalPayable ?? 0)}
+                      </td>
+                      <td
+                        className={`px-gutter-md py-gutter-sm font-label text-label-lg tabular-nums whitespace-nowrap ${
+                          balance > 0 ? "text-warning" : "text-success"
+                        }`}
+                      >
+                        {formatINR(balance)}
+                      </td>
+                      <td className="px-gutter-md py-gutter-sm">
+                        <StatusBadge
+                          label={balance > 0 ? "Balance due" : "Paid"}
+                          tone={balance > 0 ? "warning" : "success"}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Right 5 Cols: Student 360 Profile & Fee Receipt */}
+        {selectedStudent && selectedAdmission && (
+          <section className="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden flex flex-col">
+            <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-start justify-between gap-gutter-sm">
+              <div className="flex items-center gap-gutter-sm min-w-0">
+                <span className="w-11 h-11 rounded-full bg-white/15 border border-white/25 text-white font-headline text-label-lg flex items-center justify-center shrink-0">
+                  {getInitials(selectedStudent.fullName)}
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-headline text-headline-sm text-white truncate">
+                    {selectedStudent.fullName}
+                  </h2>
+                  <p className="font-mono text-mono-md text-white/90 tabular-nums">
+                    Reg. {formatMobileDisplay(selectedStudent.registerNumber)} · {selectedAdmission.courseName}
+                  </p>
+                  <p className="font-body text-body-sm text-white/75 mt-0.5">
+                    {selectedStudent.address}
+                    {selectedStudent.email ? ` · ${selectedStudent.email}` : ""} · Admitted {formatDateDisplay(selectedStudent.admissionDate)}
+                    {selectedStudent.enquiryId ? " · Converted from enquiry" : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-gutter-xs shrink-0">
+                <button
+                  type="button"
+                  onClick={() =>
+                    editOpen ? setEditOpen(false) : openEditStudent(selectedStudent)
+                  }
+                  className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-white/25 bg-white/15 font-label text-label-sm text-white hover:bg-white/25"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
+                  <span>{editOpen ? "Close" : "Edit"}</span>
+                </button>
+                <StatusBadge
+                  label={
+                    selectedAdmission.balance === 0
+                      ? "Paid"
+                      : `${formatINR(selectedAdmission.balance)} due`
+                  }
+                  tone={selectedAdmission.balance === 0 ? "success" : "warning"}
+                />
+              </div>
+            </header>
+            <div className="p-gutter-lg flex flex-col gap-gutter-md">
+
+            {editToast && (
+              <p role="status" className="font-label text-label-md text-success">
+                {editToast}
+              </p>
+            )}
+
+            {editOpen && (
+              <form
+                onSubmit={handleSaveStudentEdit}
+                className="border border-light-primary rounded p-gutter-md bg-light-surface-container-low flex flex-col gap-gutter-sm"
+              >
+                <p className="font-headline text-label-lg text-light-on-surface">
+                  Edit student details
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm">Student Name</span>
+                    <input
+                      type="text"
+                      required
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm">Mobile</span>
+                    <input
+                      type="tel"
+                      required
+                      value={editMobile}
+                      onChange={(e) => setEditMobile(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-mono text-mono-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm">Address</span>
+                    <input
+                      type="text"
+                      value={editAddress}
+                      onChange={(e) => setEditAddress(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm">Email</span>
+                    <input
+                      type="email"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                      placeholder="student@email.com"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs sm:col-span-2">
+                    <span className="font-label text-label-sm">Status</span>
+                    <select
+                      value={editStatus}
+                      onChange={(e) =>
+                        setEditStatus(e.target.value as Student["status"])
+                      }
+                      className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm"
+                    >
+                      <option value="Active">Active</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Inactive">Inactive</option>
+                    </select>
+                  </label>
+                </div>
+                {editError && (
+                  <p role="alert" className="font-label text-label-sm text-light-error">
+                    {editError}
+                  </p>
+                )}
+                <div className="flex items-center justify-end gap-gutter-xs">
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(false)}
+                    className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-gutter-md py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                  >
+                    Save changes
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {selectedProgress && (
+              <div className="grid grid-cols-3 gap-gutter-sm p-gutter-sm rounded bg-light-surface-container-low text-center">
+                <div>
+                  <p className="font-label text-label-sm text-light-on-surface-variant">Theory</p>
+                  <p className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                    {selectedProgress.theoryCompleted}/{selectedProgress.theoryRequired}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-label text-label-sm text-light-on-surface-variant">Simulator</p>
+                  <p className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                    {selectedProgress.simulatorCompleted}/{selectedProgress.simulatorRequired}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-label text-label-sm text-light-on-surface-variant">On-road</p>
+                  <p className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                    {selectedProgress.onroadCompleted}/{selectedProgress.onroadRequired}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Record Fee Payment Form (hidden when fully paid) */}
+            {selectedAdmission.balance > 0 ? (
+              <form onSubmit={handleRecordPayment} className="flex flex-col gap-gutter-sm">
+                <div className="grid grid-cols-2 gap-gutter-sm">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-light-on-surface">Amount (₹)</span>
+                    <input
+                      id="pay-amount"
+                      type="number"
+                      min={1}
+                      required
+                      value={payAmount}
+                      onChange={(e) => setPayAmount(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md text-light-on-surface tabular-nums"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-light-on-surface">Mode</span>
+                    <select
+                      value={payMode}
+                      onChange={(e) => setPayMode(e.target.value as PaymentMode)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md text-light-on-surface"
+                    >
+                      <option>UPI / GPay</option>
+                      <option>Cash</option>
+                      <option>Card</option>
+                      <option>Bank Transfer</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="grid grid-cols-2 gap-gutter-sm">
+                  <input
+                    type="text"
+                    value={payRef}
+                    onChange={(e) => setPayRef(e.target.value)}
+                    placeholder="UPI / Ref no. (optional)"
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm text-light-on-surface"
+                  />
+                  <input
+                    type="text"
+                    value={payRemarks}
+                    onChange={(e) => setPayRemarks(e.target.value)}
+                    placeholder="Remarks"
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm text-light-on-surface"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                >
+                  Record fee payment
+                </button>
+                {payError && <p className="font-label text-label-md text-light-error">{payError}</p>}
+                {payToast && <p className="font-label text-label-md text-success">{payToast}</p>}
+              </form>
+            ) : (
+              payToast && <p className="font-label text-label-md text-success">{payToast}</p>
+            )}
+
+            {/* Payment History & Receipts */}
+            <div className="border-t border-light-outline-variant pt-gutter-sm flex flex-col gap-gutter-xs">
+              <p className="font-label text-label-md text-light-on-surface-variant">
+                Payment history ({studentPayments.length})
+              </p>
+              {studentPayments.length === 0 ? (
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  No payments recorded yet.
+                </p>
+              ) : (
+                studentPayments.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-gutter-sm p-gutter-xs rounded bg-light-surface-container-low"
+                  >
+                    <div>
+                      <p className="font-mono text-mono-sm text-light-on-surface tabular-nums">
+                        {p.receiptNumber} · {formatINR(p.amount)} ({p.paymentMode})
+                      </p>
+                      <p className="font-body text-body-sm text-light-on-surface-variant">
+                        {formatDateDisplay(p.paymentDate)} · {p.recordedBy}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadFeeReceiptPdf(
+                          p,
+                          selectedAdmission.courseName,
+                          selectedAdmission.balance
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-gutter-xs py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-primary hover:bg-light-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>
+                      <span>Receipt</span>
+                    </button>
+                  </div>
+                ))
+              )}
+
+              {studentBookings.length > 0 && (
+                <p className="font-body text-body-sm text-light-on-surface-variant mt-gutter-xs">
+                  Booked sessions: {studentBookings.length} (Completed: {studentBookings.filter((b) => b.status === "Completed").length})
+                </p>
+              )}
+            </div>
+            </div>
+          </section>
+        )}
+      </div>
+    </CrmShell>
+  );
+}
