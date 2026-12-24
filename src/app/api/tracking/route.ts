@@ -1,6 +1,6 @@
-import fs from "fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getFile } from "@/lib/data/storage";
 import { requireApiPermission } from "@/lib/auth/session";
 import { readDb, updateLicenceTrackingRecord } from "@/lib/data/store";
 
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Document not found" }, { status: 404 });
     }
     try {
-      const fileBuffer = await fs.readFile(doc.storagePath);
+      const fileBuffer = await getFile(doc.storagePath);
       return new NextResponse(fileBuffer, {
         headers: {
           "Content-Type": doc.fileType || "application/octet-stream",

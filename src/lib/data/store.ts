@@ -31,6 +31,13 @@ import {
   Vehicle,
   VehicleLog,
 } from "@/types/crm";
+import {
+  isSupabaseBackendEnabled,
+  loadDbFromSupabase,
+  persistDbChanges,
+  snapshotDb,
+} from "@/lib/data/supabase-db";
+import { putFile } from "@/lib/data/storage";
 import { addDaysIsoDate, currentMonthKey, doTimeSlotsOverlap, normalizeMobile, todayIsoDate } from "@/lib/format";
 
 export const FOLLOW_UP_STAGES: Array<{
@@ -117,7 +124,9 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
       if (!existingStage) {
         const dueDate = addDaysIsoDate(baseDate, def.offsetDays);
         db.followUps.push({
-          id: uid("fu"),
+          // Deterministic id: concurrent reads (serverless) generating the same stage upsert the
+          // same row instead of creating duplicates.
+          id: `fu-${enq.id}-s${def.stage}`,
           enquiryId: enq.id,
           prospectName: enq.prospectName,
           mobile: enq.mobile,
@@ -199,7 +208,22 @@ function uid(prefix: string): string {
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 
+async function readSupabaseDb(): Promise<CrmDatabase> {
+  const db = await loadDbFromSupabase();
+  const before = snapshotDb(db);
+  if (syncEnquiryFollowUpCycle(db, todayIsoDate())) {
+    try {
+      await persistDbChanges(before, db);
+    } catch (err) {
+      // A read must not fail because the housekeeping write did; it is retried on the next read.
+      console.error("Follow-up cycle sync could not be saved:", err);
+    }
+  }
+  return db;
+}
+
 export async function readDb(): Promise<CrmDatabase> {
+  if (isSupabaseBackendEnabled()) return readSupabaseDb();
   try {
     const raw = await fs.readFile(DB_FILE, "utf8");
     const db = JSON.parse(raw) as CrmDatabase;
@@ -231,6 +255,12 @@ export async function readDb(): Promise<CrmDatabase> {
 async function mutateDb<T>(fn: (db: CrmDatabase) => T | Promise<T>): Promise<T> {
   const run = async () => {
     const db = await readDb();
+    if (isSupabaseBackendEnabled()) {
+      const before = snapshotDb(db);
+      const result = await fn(db);
+      await persistDbChanges(before, db);
+      return result;
+    }
     const result = await fn(db);
     await fs.mkdir(DATA_DIR, { recursive: true });
     await fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), "utf8");
@@ -1187,15 +1217,17 @@ export async function updateLicenceTrackingRecord(input: {
 
     let doc: StudentDocument | undefined;
     if (input.document && input.document.fileName) {
-      const docsDir = path.join(DATA_DIR, "documents", input.studentId);
-      await fs.mkdir(docsDir, { recursive: true });
       const safeName = `${Date.now()}-${input.document.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-      const diskPath = path.join(docsDir, safeName);
+      const storageKey = `documents/${input.studentId.replace(/[^a-zA-Z0-9._-]/g, "_")}/${safeName}`;
       if (input.document.base64Content) {
         const cleanB64 = input.document.base64Content.split(",").pop() || "";
-        await fs.writeFile(diskPath, Buffer.from(cleanB64, "base64"));
+        await putFile(storageKey, Buffer.from(cleanB64, "base64"), input.document.fileType);
       } else {
-        await fs.writeFile(diskPath, `Document metadata placeholder: ${input.document.fileName}`);
+        await putFile(
+          storageKey,
+          Buffer.from(`Document metadata placeholder: ${input.document.fileName}`),
+          "text/plain"
+        );
       }
 
       doc = {
@@ -1204,7 +1236,7 @@ export async function updateLicenceTrackingRecord(input: {
         documentType: input.document.documentType,
         fileName: input.document.fileName,
         fileType: input.document.fileType || "application/pdf",
-        storagePath: diskPath,
+        storagePath: storageKey,
         uploadedBy: input.actorName,
         uploadedAt: new Date().toISOString(),
       };
@@ -1323,12 +1355,9 @@ async function saveUploadedMedia(
   file?: UploadedMediaInput
 ): Promise<{ url: string; fileName: string } | null> {
   if (!file || !file.fileName || !file.base64Content) return null;
-  const uploadDir = path.join(DATA_DIR, "uploads", folder);
-  await fs.mkdir(uploadDir, { recursive: true });
   const safeName = `${Date.now()}-${file.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const diskPath = path.join(uploadDir, safeName);
   const cleanB64 = file.base64Content.split(",").pop() || "";
-  await fs.writeFile(diskPath, Buffer.from(cleanB64, "base64"));
+  await putFile(`uploads/${folder}/${safeName}`, Buffer.from(cleanB64, "base64"), file.fileType);
   const relPath = `${folder}/${safeName}`;
   return {
     url: `/api/files?path=${encodeURIComponent(relPath)}`,
