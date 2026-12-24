@@ -1,9 +1,7 @@
-import fs from "fs/promises";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
-
-const UPLOAD_ROOT = path.resolve(process.cwd(), ".data", "uploads");
+import { getFile, isSafeKey } from "@/lib/data/storage";
 
 const MIME_MAP: Record<string, string> = {
   ".png": "image/png",
@@ -21,14 +19,13 @@ export async function GET(request: NextRequest) {
   }
 
   const relPath = request.nextUrl.searchParams.get("path") || "";
-  const resolved = path.resolve(UPLOAD_ROOT, relPath);
-  if (!resolved.startsWith(UPLOAD_ROOT + path.sep)) {
+  if (!isSafeKey(relPath)) {
     return NextResponse.json({ error: "Invalid file path" }, { status: 400 });
   }
 
   try {
-    const buffer = await fs.readFile(resolved);
-    const ext = path.extname(resolved).toLowerCase();
+    const buffer = await getFile(`uploads/${relPath}`);
+    const ext = path.extname(relPath).toLowerCase();
     const contentType = MIME_MAP[ext] || "application/octet-stream";
     return new NextResponse(buffer, {
       headers: {
