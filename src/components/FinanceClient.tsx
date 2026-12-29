@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -19,7 +18,6 @@ export function FinanceClient({
   today,
   initialEntries,
 }: FinanceClientProps) {
-  const router = useRouter();
   const [entries, setEntries] = useState<IncomeExpenseEntry[]>(initialEntries);
   const [search, setSearch] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | "income" | "expense">("all");
@@ -88,7 +86,6 @@ export function FinanceClient({
     setAmount("");
     setRefNo("");
     setToast("Transaction recorded & audit logged.");
-    router.refresh();
   }
 
   async function handleDelete(id: string) {
@@ -98,7 +95,6 @@ export function FinanceClient({
     if (res.ok) {
       setEntries((prev) => prev.filter((item) => item.id !== id));
       setToast("Entry removed (logged in audit trail).");
-      router.refresh();
     }
   }
 

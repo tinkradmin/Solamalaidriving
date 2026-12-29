@@ -73,6 +73,17 @@ function stopPendingFollowUps(db: CrmDatabase, enquiryId: string, studentId?: st
 export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()): boolean {
   let changed = false;
 
+  // Group follow-ups once by enquiryId so syncing runs in O(E + F) instead of O(E * F)
+  const followUpsByEnquiry = new Map<string, FollowUp[]>();
+  for (const fu of db.followUps) {
+    let list = followUpsByEnquiry.get(fu.enquiryId);
+    if (!list) {
+      list = [];
+      followUpsByEnquiry.set(fu.enquiryId, list);
+    }
+    list.push(fu);
+  }
+
   for (const enq of db.enquiries) {
     const baseDate = enq.enquiryDate || today;
     if (!enq.enquiryDate) {
@@ -80,18 +91,22 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
       changed = true;
     }
 
+    const existingForEnq = followUpsByEnquiry.get(enq.id) || [];
+
     if (
       enq.status === "Converted" ||
       enq.status === "Not Interested" ||
       enq.status === "Unconverted"
     ) {
-      if (stopPendingFollowUps(db, enq.id)) {
-        changed = true;
+      for (const f of existingForEnq) {
+        if (f.status !== "Completed" && f.status !== "Stopped") {
+          f.status = "Stopped";
+          changed = true;
+        }
       }
       continue;
     }
 
-    const existingForEnq = db.followUps.filter((f) => f.enquiryId === enq.id);
     const hasAnyStage = existingForEnq.some((f) => f.followUpStage !== undefined);
 
     if (!hasAnyStage) {
@@ -110,13 +125,18 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
       }
     }
 
+    const stageMap = new Map<number, FollowUp>();
+    for (const fu of existingForEnq) {
+      if (fu.followUpStage !== undefined && !stageMap.has(fu.followUpStage)) {
+        stageMap.set(fu.followUpStage, fu);
+      }
+    }
+
     for (const def of FOLLOW_UP_STAGES) {
-      const existingStage = db.followUps.find(
-        (f) => f.enquiryId === enq.id && f.followUpStage === def.stage
-      );
+      const existingStage = stageMap.get(def.stage);
       if (!existingStage) {
         const dueDate = addDaysIsoDate(baseDate, def.offsetDays);
-        db.followUps.push({
+        const created: FollowUp = {
           id: uid("fu"),
           enquiryId: enq.id,
           prospectName: enq.prospectName,
@@ -129,7 +149,10 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
           notes: `${def.label} scheduled (${def.offsetDays} days after enquiry)`,
           followUpStage: def.stage,
           status: computeFollowUpStatus(dueDate, today),
-        });
+        };
+        db.followUps.push(created);
+        existingForEnq.push(created);
+        stageMap.set(def.stage, created);
         changed = true;
       } else if (
         existingStage.status !== "Completed" &&
@@ -143,12 +166,8 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
       }
     }
 
-    for (const fu of db.followUps) {
-      if (
-        fu.enquiryId === enq.id &&
-        fu.status !== "Completed" &&
-        fu.status !== "Stopped"
-      ) {
+    for (const fu of existingForEnq) {
+      if (fu.status !== "Completed" && fu.status !== "Stopped") {
         const nextStatus = computeFollowUpStatus(fu.dueDate, today);
         if (fu.status !== nextStatus) {
           fu.status = nextStatus;
@@ -157,15 +176,15 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
       }
     }
 
-    const stages = db.followUps.filter(
-      (f) => f.enquiryId === enq.id && f.followUpStage !== undefined
-    );
-    if (
-      stages.length === 4 &&
-      stages.every((s) => s.status === "Completed")
-    ) {
+    const stages = existingForEnq.filter((f) => f.followUpStage !== undefined);
+    if (stages.length === 4 && stages.every((s) => s.status === "Completed")) {
       enq.status = "Unconverted";
-      stopPendingFollowUps(db, enq.id);
+      for (const f of existingForEnq) {
+        if (f.status !== "Completed" && f.status !== "Stopped") {
+          f.status = "Stopped";
+          changed = true;
+        }
+      }
       changed = true;
     } else {
       const nextPending = stages
@@ -197,10 +216,52 @@ function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
-let writeQueue: Promise<unknown> = Promise.resolve();
+interface DbCacheState {
+  db: CrmDatabase | null;
+  mtimeMs: number;
+  lastSyncedDate: string | null;
+}
+
+const globalForDb = globalThis as typeof globalThis & {
+  __solamalaiDbCache?: DbCacheState;
+  __solamalaiWriteQueue?: Promise<unknown>;
+};
+
+const dbCache: DbCacheState =
+  globalForDb.__solamalaiDbCache ??
+  (globalForDb.__solamalaiDbCache = {
+    db: null,
+    mtimeMs: 0,
+    lastSyncedDate: null,
+  });
+
+let writeQueue: Promise<unknown> = globalForDb.__solamalaiWriteQueue ?? Promise.resolve();
+
+async function persistDb(db: CrmDatabase, syncedDate: string): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(DB_FILE, JSON.stringify(db), "utf8");
+  const stat = await fs.stat(DB_FILE);
+  dbCache.db = db;
+  dbCache.mtimeMs = stat.mtimeMs;
+  dbCache.lastSyncedDate = syncedDate;
+}
 
 export async function readDb(): Promise<CrmDatabase> {
+  const today = todayIsoDate();
   try {
+    const stat = await fs.stat(DB_FILE);
+    if (dbCache.db && dbCache.mtimeMs === stat.mtimeMs) {
+      if (dbCache.lastSyncedDate !== today) {
+        const changed = syncEnquiryFollowUpCycle(dbCache.db, today);
+        if (changed) {
+          await persistDb(dbCache.db, today);
+        } else {
+          dbCache.lastSyncedDate = today;
+        }
+      }
+      return dbCache.db;
+    }
+
     const raw = await fs.readFile(DB_FILE, "utf8");
     const db = JSON.parse(raw) as CrmDatabase;
     let dirty = false;
@@ -211,19 +272,21 @@ export async function readDb(): Promise<CrmDatabase> {
       db.courses = DEFAULT_COURSES.map((c) => ({ ...c }));
       dirty = true;
     }
-    if (syncEnquiryFollowUpCycle(db, todayIsoDate())) {
+    if (syncEnquiryFollowUpCycle(db, today)) {
       dirty = true;
     }
     if (dirty) {
-      await fs.mkdir(DATA_DIR, { recursive: true });
-      await fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), "utf8");
+      await persistDb(db, today);
+    } else {
+      dbCache.db = db;
+      dbCache.mtimeMs = stat.mtimeMs;
+      dbCache.lastSyncedDate = today;
     }
     return db;
   } catch {
     const seed = createSeedDatabase();
-    syncEnquiryFollowUpCycle(seed, todayIsoDate());
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DB_FILE, JSON.stringify(seed, null, 2), "utf8");
+    syncEnquiryFollowUpCycle(seed, today);
+    await persistDb(seed, today);
     return seed;
   }
 }
@@ -232,12 +295,12 @@ async function mutateDb<T>(fn: (db: CrmDatabase) => T | Promise<T>): Promise<T> 
   const run = async () => {
     const db = await readDb();
     const result = await fn(db);
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(DB_FILE, JSON.stringify(db, null, 2), "utf8");
+    await persistDb(db, dbCache.lastSyncedDate || todayIsoDate());
     return result;
   };
   const next = writeQueue.then(run, run);
-  writeQueue = next.catch(() => { });
+  writeQueue = next.catch(() => {});
+  globalForDb.__solamalaiWriteQueue = writeQueue;
   return next;
 }
 
@@ -382,7 +445,7 @@ export async function updateEnquiryRecord(input: {
   courseInterest?: string;
   actorName: string;
   actorRole: UserRole;
-}): Promise<Enquiry | null> {
+}): Promise<{ enquiry: Enquiry; followUps: FollowUp[] } | null> {
   return mutateDb((db) => {
     const enq = db.enquiries.find((e) => e.id === input.id);
     if (!enq) return null;
@@ -407,7 +470,10 @@ export async function updateEnquiryRecord(input: {
       enq.id,
       `Updated enquiry ${enq.prospectName} -> ${enq.status}`
     );
-    return enq;
+    return {
+      enquiry: enq,
+      followUps: db.followUps.filter((f) => f.enquiryId === enq.id),
+    };
   });
 }
 
@@ -468,7 +534,12 @@ export async function completeFollowUpRecord(input: {
   outcomeStatus?: EnquiryStatus;
   actorName: string;
   actorRole: UserRole;
-}): Promise<{ completed: FollowUp | null; nextFollowUp?: FollowUp; enquiry?: Enquiry }> {
+}): Promise<{
+  completed: FollowUp | null;
+  nextFollowUp?: FollowUp;
+  enquiry?: Enquiry;
+  enquiryFollowUps?: FollowUp[];
+}> {
   return mutateDb((db) => {
     const fu = db.followUps.find((f) => f.id === input.followUpId);
     if (!fu) return { completed: null };
@@ -545,7 +616,12 @@ export async function completeFollowUpRecord(input: {
       `Completed follow-up for ${fu.prospectName}${response ? `: ${response}` : ""}`
     );
 
-    return { completed: fu, nextFollowUp, enquiry: enq };
+    return {
+      completed: fu,
+      nextFollowUp,
+      enquiry: enq,
+      enquiryFollowUps: db.followUps.filter((f) => f.enquiryId === fu.enquiryId),
+    };
   });
 }
 

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -30,7 +29,6 @@ export function TrackingClient({
   initialProgress,
   initialDocuments,
 }: TrackingClientProps) {
-  const router = useRouter();
   const [progressList, setProgressList] = useState<CourseProgress[]>(initialProgress);
   const [documents, setDocuments] = useState<StudentDocument[]>(initialDocuments);
   const [search, setSearch] = useState("");
@@ -139,7 +137,6 @@ export function TrackingClient({
     }
     setUploadFile(null);
     setToast("LLR & Driving Licence tracking updated.");
-    router.refresh();
   }
 
   const readyCount = progressList.filter(

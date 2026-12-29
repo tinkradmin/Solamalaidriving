@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -19,7 +18,6 @@ import {
   formatMobileDisplay,
   getInitials,
 } from "@/lib/format";
-import { downloadFeeReceiptPdf } from "@/lib/pdf";
 
 interface AdmissionsClientProps {
   user: SessionUser;
@@ -40,7 +38,6 @@ export function AdmissionsClient({
   progressList,
   bookings,
 }: AdmissionsClientProps) {
-  const router = useRouter();
   const [students, setStudents] = useState<Student[]>(initialStudents);
   const [admissions, setAdmissions] = useState<Admission[]>(initialAdmissions);
   const [payments, setPayments] = useState<FeePayment[]>(initialPayments);
@@ -150,7 +147,6 @@ export function AdmissionsClient({
     );
     setEditOpen(false);
     setEditToast("Student details updated.");
-    router.refresh();
   }
 
   const totalPendingAmount = admissions.reduce((s, a) => s + a.balance, 0);
@@ -201,7 +197,6 @@ export function AdmissionsClient({
     setPayRef("");
     setPayRemarks("");
     setPayToast(`Receipt ${data.payment.receiptNumber} recorded & linked to income ledger.`);
-    router.refresh();
   }
 
   return (
@@ -609,13 +604,14 @@ export function AdmissionsClient({
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={async () => {
+                        const { downloadFeeReceiptPdf } = await import("@/lib/pdf");
                         downloadFeeReceiptPdf(
                           p,
                           selectedAdmission.courseName,
                           selectedAdmission.balance
-                        )
-                      }
+                        );
+                      }}
                       className="inline-flex items-center gap-1 px-gutter-xs py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-primary hover:bg-light-surface-container"
                     >
                       <span className="material-symbols-outlined text-[15px]" aria-hidden="true">download</span>

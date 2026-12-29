@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { MonthlyAdmissionsCard } from "@/components/MonthlyAdmissionsCard";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -36,25 +35,25 @@ interface ManagerClientProps {
 export function ManagerDashboardClient({
   user,
   today,
-  vehicles,
+  vehicles: initialVehicles,
   initialLogs,
   initialAttendance,
   staff,
   admissions,
 }: ManagerClientProps) {
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [quickRunOpen, setQuickRunOpen] = useState(false);
+  const [vehicles, setVehicles] = useState<Vehicle[]>(initialVehicles);
   const [logs, setLogs] = useState<VehicleLog[]>(initialLogs);
   const [attendance, setAttendance] = useState<StaffAttendanceRecord[]>(initialAttendance);
 
-  const [selectedVehicleId, setSelectedVehicleId] = useState(vehicles[0]?.id || "");
+  const [selectedVehicleId, setSelectedVehicleId] = useState(initialVehicles[0]?.id || "");
   const [driverStaffId, setDriverStaffId] = useState(staff[1]?.id || staff[0]?.id || "");
   const [startOdo, setStartOdo] = useState(
-    String(vehicles[0]?.currentOdometer ?? 0)
+    String(initialVehicles[0]?.currentOdometer ?? 0)
   );
   const [endOdo, setEndOdo] = useState(
-    String((vehicles[0]?.currentOdometer ?? 0) + 45)
+    String((initialVehicles[0]?.currentOdometer ?? 0) + 45)
   );
   const [purpose] = useState("On-road training");
   const [runError, setRunError] = useState<string | null>(null);
@@ -101,9 +100,15 @@ export function ManagerDashboardClient({
       return;
     }
     setLogs((prev) => [data.log, ...prev]);
+    setVehicles((prev) =>
+      prev.map((v) =>
+        v.id === selectedVehicleId
+          ? { ...v, currentOdometer: Math.max(v.currentOdometer, data.log.endOdometer) }
+          : v
+      )
+    );
     setRunToast(`Logged ${data.log.distanceKm} km for ${data.log.registrationNumber}.`);
     setQuickRunOpen(false);
-    router.refresh();
   }
 
   async function handleChangeAttendance(
@@ -124,7 +129,6 @@ export function ManagerDashboardClient({
       setAttendance((prev) =>
         prev.map((a) => (a.staffId === record.staffId ? { ...a, status: nextStatus } : a))
       );
-      router.refresh();
     }
   }
 

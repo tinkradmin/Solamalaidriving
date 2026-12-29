@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { SessionUser } from "@/lib/auth/session";
 import {
@@ -62,7 +61,6 @@ export function VehiclesClient({
   initialTutors,
   initialAttendance,
 }: VehiclesClientProps) {
-  const router = useRouter();
   const [activeTab, setActiveTab] = useState<"vehicles" | "tutors">(initialTab);
   const [vehicles, setVehicles] = useState<Vehicle[]>(initialVehicles);
   const [logs, setLogs] = useState<VehicleLog[]>(initialLogs);
@@ -173,7 +171,6 @@ export function VehiclesClient({
     setEndOdo(String(data.log.endOdometer + 40));
     setRemarks("");
     setTripToast(`Trip distance (${data.log.distanceKm} km) recorded.`);
-    router.refresh();
   }
 
   async function handleChangeVehicleStatus(
@@ -192,7 +189,6 @@ export function VehiclesClient({
         prev.map((item) => (item.id === v.id ? { ...item, status: nextStatus } : item))
       );
       setBannerToast(`Updated ${v.registrationNumber} status to ${nextStatus}.`);
-      router.refresh();
     } else {
       const data = await res.json().catch(() => ({}));
       setBannerError(data.error || "Unable to update vehicle status");
@@ -226,7 +222,6 @@ export function VehiclesClient({
       setEndOdo(String((fallback?.currentOdometer ?? 0) + 40));
     }
     setBannerToast(`Removed vehicle ${v.registrationNumber}.`);
-    router.refresh();
   }
 
   async function handleAddVehicle(e: React.FormEvent) {
@@ -258,7 +253,6 @@ export function VehiclesClient({
     setNewRcBook(null);
     setAddVehicleOpen(false);
     setBannerToast(`Added vehicle ${data.vehicle.registrationNumber}.`);
-    router.refresh();
   }
 
   async function handleUpdateVehicleFiles(e: React.FormEvent) {
@@ -291,7 +285,6 @@ export function VehiclesClient({
         ? `Updated RC book for ${data.vehicle.registrationNumber}.`
         : `Updated vehicle photo for ${data.vehicle.registrationNumber}.`
     );
-    router.refresh();
   }
 
   async function handleAddTutor(e: React.FormEvent) {
@@ -340,7 +333,6 @@ export function VehiclesClient({
     setTutorDlPhoto(null);
     setAddTutorOpen(false);
     setBannerToast(`Added tutor ${data.tutor.fullName}.`);
-    router.refresh();
   }
 
   async function handleUpdateTutorFiles(e: React.FormEvent) {
@@ -370,7 +362,6 @@ export function VehiclesClient({
     setEditTutorPhoto(null);
     setEditTutorDlPhoto(null);
     setBannerToast(`Updated photo / driving license for ${data.tutor.fullName}.`);
-    router.refresh();
   }
 
   async function handleRemoveTutor(tutor: StaffMember) {
@@ -403,7 +394,6 @@ export function VehiclesClient({
       setLogDriverId(nextTutors.find((d) => d.isTutor)?.id || nextTutors[0]?.id || "");
     }
     setBannerToast(`Removed tutor ${tutor.fullName}.`);
-    router.refresh();
   }
 
   async function handleChangeAttendance(member: StaffMember, next: AttendanceStatus) {
@@ -420,7 +410,6 @@ export function VehiclesClient({
     const data = await res.json();
     if (res.ok) {
       setAttendance(data.attendance);
-      router.refresh();
     }
   }
 

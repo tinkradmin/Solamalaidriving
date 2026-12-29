@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -83,7 +82,6 @@ export function EnquiriesClient({
   templates,
   courses,
 }: EnquiriesClientProps) {
-  const router = useRouter();
   const [enquiries, setEnquiries] = useState<Enquiry[]>(initialEnquiries);
   const [followUps, setFollowUps] = useState<FollowUp[]>(initialFollowUps);
   const [messageLogs, setMessageLogs] = useState<MessageLog[]>(initialMessageLogs);
@@ -257,7 +255,6 @@ export function EnquiriesClient({
     setNewFuDate(addDaysIsoDate(today, 3));
     setNewNotes("");
     setShowAdd(false);
-    router.refresh();
   }
 
   async function handleStatusChange(status: EnquiryStatus) {
@@ -273,11 +270,15 @@ export function EnquiriesClient({
       setEnquiries((prev) =>
         prev.map((e) => (e.id === selected.id ? data.enquiry || { ...e, status } : e))
       );
-      if (Array.isArray(data.followUps)) {
+      if (Array.isArray(data.enquiryFollowUps)) {
+        const byId = new Map<string, FollowUp>(
+          data.enquiryFollowUps.map((f: FollowUp) => [f.id, f])
+        );
+        setFollowUps((prev) => prev.map((f) => byId.get(f.id) || f));
+      } else if (Array.isArray(data.followUps)) {
         setFollowUps(data.followUps);
       }
       setActionToast(`Status updated to ${status}.`);
-      router.refresh();
     }
   }
 
@@ -355,7 +356,12 @@ export function EnquiriesClient({
     });
     const data = await res.json();
     if (res.ok) {
-      if (Array.isArray(data.followUps)) {
+      if (Array.isArray(data.enquiryFollowUps)) {
+        const byId = new Map<string, FollowUp>(
+          data.enquiryFollowUps.map((f: FollowUp) => [f.id, f])
+        );
+        setFollowUps((prev) => prev.map((f) => byId.get(f.id) || f));
+      } else if (Array.isArray(data.followUps)) {
         setFollowUps(data.followUps);
       } else {
         setFollowUps((prev) =>
@@ -383,7 +389,6 @@ export function EnquiriesClient({
           ? "Completed 4th follow-up — enquiry moved to Unconverted list."
           : "Follow-up marked completed with response notes."
       );
-      router.refresh();
     } else {
       setActionError(data.error || "Unable to complete follow-up");
     }
@@ -435,7 +440,6 @@ export function EnquiriesClient({
     setActionToast(
       `Converted ${selected.prospectName} to admission (Reg: ${formatMobileDisplay(data.student.registerNumber)}). Upcoming follow-ups stopped.`
     );
-    router.refresh();
   }
 
   return (

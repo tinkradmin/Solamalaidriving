@@ -6,6 +6,7 @@ import {
   buildPreviewSessionCookieValue,
   PREVIEW_SESSION_COOKIE,
 } from "@/lib/auth/session";
+import { SUPABASE_CACHE_COOKIE } from "@/lib/auth/edge-token";
 import { authenticatePreviewUser, logAuthEvent } from "@/lib/data/store";
 import { defaultHomeForRole } from "@/lib/auth/rbac";
 
@@ -63,7 +64,7 @@ export async function POST(request: NextRequest) {
         .update({ last_login_at: new Date().toISOString() })
         .eq("id", data.user.id);
 
-      return NextResponse.json({
+      const res = NextResponse.json({
         user: {
           id: profile.id,
           email,
@@ -72,6 +73,8 @@ export async function POST(request: NextRequest) {
         },
         redirectTo: defaultHomeForRole(role),
       });
+      res.cookies.delete(SUPABASE_CACHE_COOKIE);
+      return res;
     }
 
     // Preview mode login (when Supabase env vars are not configured yet)

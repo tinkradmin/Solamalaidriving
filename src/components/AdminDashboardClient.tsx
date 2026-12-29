@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import {
   DashboardAdmissionItem,
@@ -55,7 +54,6 @@ export function AdminDashboardClient({
   initialBookings,
   initialFollowUps,
 }: DashboardProps) {
-  const router = useRouter();
   const [search, setSearch] = useState("");
   const [classFilter, setClassFilter] = useState<"all" | "theory" | "simulator" | "onroad">("all");
   const [followUps, setFollowUps] = useState<FollowUp[]>(initialFollowUps);
@@ -64,6 +62,7 @@ export function AdminDashboardClient({
   );
   const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const [completedCountDelta, setCompletedCountDelta] = useState(0);
+  const [todayNewDelta, setTodayNewDelta] = useState(0);
   const [quickOpen, setQuickOpen] = useState(false);
   const [qaName, setQaName] = useState("");
   const [qaMobile, setQaMobile] = useState("");
@@ -106,9 +105,12 @@ export function AdminDashboardClient({
         ? "Enquiry saved (warning: mobile already existed in enquiries)."
         : "Saved enquiry to prospect pipeline."
     );
+    if (Array.isArray(data.followUps)) {
+      setFollowUps((prev) => [...data.followUps, ...prev]);
+    }
+    setTodayNewDelta((c) => c + 1);
     setQaName("");
     setQaMobile("");
-    router.refresh();
   }
 
   async function handleMarkContacted(fuId: string) {
@@ -136,7 +138,6 @@ export function AdminDashboardClient({
         )
       );
       setCompletedCountDelta((c) => c + 1);
-      router.refresh();
     }
   }
 
@@ -460,7 +461,7 @@ export function AdminDashboardClient({
           >
             <span className="font-label text-label-sm text-light-on-surface-variant">Today&apos;s new enquiries</span>
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">
-              {kpis.todayNewEnquiriesCount}
+              {kpis.todayNewEnquiriesCount + todayNewDelta}
             </p>
             <span className="font-body text-body-sm text-light-on-surface-variant">Logged today</span>
           </Link>

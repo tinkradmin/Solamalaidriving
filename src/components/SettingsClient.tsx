@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -28,7 +27,6 @@ export function SettingsClient({
   initialCourses,
   initialUsers,
 }: SettingsClientProps) {
-  const router = useRouter();
   const isAdmin = user.role === "admin";
   const [settings, setSettings] = useState<SchoolSettings>(initialSettings);
   const [courses, setCourses] = useState<CoursePackage[]>(initialCourses);
@@ -63,7 +61,6 @@ export function SettingsClient({
       setCourses(data.courses);
       setUsers(data.users);
       setToast(message);
-      router.refresh();
       return true;
     } else {
       setErrorMsg(data.error || "Unable to save changes.");

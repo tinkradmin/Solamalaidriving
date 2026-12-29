@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -44,7 +43,6 @@ export function ClassesClient({
   tutors,
   vehicles,
 }: ClassesClientProps) {
-  const router = useRouter();
   const [bookings, setBookings] = useState<ClassBooking[]>(initialBookings);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | ClassType>("all");
@@ -276,7 +274,6 @@ export function ClassesClient({
         : `Booked ${created[0].classType} #${created[0].sessionNumber} for ${created[0].studentName}.`
     );
     setRemarks("");
-    router.refresh();
   }
 
   async function handleUpdateStatus(bookingId: string, status: BookingStatus) {
@@ -290,7 +287,6 @@ export function ClassesClient({
       setBookings((prev) =>
         prev.map((b) => (b.id === bookingId ? data.booking : b))
       );
-      router.refresh();
     }
   }
 

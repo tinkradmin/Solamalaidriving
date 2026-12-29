@@ -155,8 +155,7 @@ export async function PATCH(request: NextRequest) {
       if (!res.completed) {
         return NextResponse.json({ error: "Follow-up not found" }, { status: 404 });
       }
-      const db = await readDb();
-      return NextResponse.json({ ...res, followUps: db.followUps });
+      return NextResponse.json(res);
     }
 
     const updated = await updateEnquiryRecord({
@@ -172,8 +171,10 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: "Enquiry not found" }, { status: 404 });
     }
 
-    const db = await readDb();
-    return NextResponse.json({ enquiry: updated, followUps: db.followUps });
+    return NextResponse.json({
+      enquiry: updated.enquiry,
+      enquiryFollowUps: updated.followUps,
+    });
   } catch {
     return NextResponse.json({ error: "Failed to update enquiry" }, { status: 500 });
   }
