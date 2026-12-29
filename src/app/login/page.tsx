@@ -200,13 +200,21 @@ export default function LoginPage() {
               )}
             </form>
 
-            <footer className="pt-gutter-sm border-t border-light-outline-variant flex items-center gap-gutter-xs text-light-on-surface-variant">
-              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
-                verified_user
-              </span>
-              <p className="font-body text-body-sm">
-                Role permissions &amp; login activity are audited on every session.
-              </p>
+            <footer className="pt-gutter-sm border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-xs text-light-on-surface-variant">
+              <div className="flex items-center gap-gutter-xs">
+                <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                  verified_user
+                </span>
+                <p className="font-body text-body-sm">
+                  Role permissions &amp; login activity are audited on every session.
+                </p>
+              </div>
+              <Link
+                href="/"
+                className="font-label text-label-sm text-light-primary hover:underline"
+              >
+                ← Back to home
+              </Link>
             </footer>
           </div>
         </section>
