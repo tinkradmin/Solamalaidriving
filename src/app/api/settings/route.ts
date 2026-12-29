@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hasPermission } from "@/lib/auth/rbac";
 import { getCurrentSession } from "@/lib/auth/session";
-import { readDb, updateSettingsData } from "@/lib/data/store";
+import { readDb, sanitizeUserAccounts, updateSettingsData } from "@/lib/data/store";
 
 export async function GET() {
   const user = await getCurrentSession();
@@ -19,7 +19,7 @@ export async function GET() {
     schoolSettings: db.schoolSettings,
     courses: canReadSettings ? db.courses : [],
     reminderTemplates: canReadSettings ? db.reminderTemplates : [],
-    users: canReadAccounts ? db.users : [],
+    users: canReadAccounts ? sanitizeUserAccounts(db.users) : [],
     auditLogs: canReadSettings ? db.auditLogs : [],
   });
 }
@@ -103,7 +103,7 @@ export async function PATCH(request: NextRequest) {
       schoolSettings: db.schoolSettings,
       courses: canWriteSettings ? db.courses : [],
       reminderTemplates: canWriteSettings ? db.reminderTemplates : [],
-      users: canWriteAccounts ? db.users : [],
+      users: canWriteAccounts ? sanitizeUserAccounts(db.users) : [],
       auditLogs: canWriteSettings ? db.auditLogs : [],
     });
   } catch {

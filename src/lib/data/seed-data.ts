@@ -96,6 +96,19 @@ export const DEFAULT_COURSES: CoursePackage[] = [
   },
 ];
 
+export const AVENUES_MANAGER_ACCOUNT: UserAccount = {
+  id: "usr-mgr-avenues",
+  email: "creativedesigns@avenuesads.com",
+  fullName: "Creative Designs",
+  mobile: "",
+  role: "manager",
+  branch: "Madurai Main (TN 58)",
+  status: "active",
+  passwordHash:
+    "d384833be4ef2aa5ebddae8fffec6bf4:89ba411cc664001fcc0d5e59e76db6284821a2850c43328801d66b26bbdaec405bf53a0dd09772473ddc73824991d97a26cfe8b4deadadfbde9bee2feb5a571c",
+  lastLoginAt: "",
+};
+
 export function createSeedDatabase(): CrmDatabase {
   const today = todayIsoDate();
   const month = currentMonthKey();
@@ -121,6 +134,7 @@ export function createSeedDatabase(): CrmDatabase {
       status: "active",
       lastLoginAt: new Date().toISOString(),
     },
+    { ...AVENUES_MANAGER_ACCOUNT, lastLoginAt: new Date().toISOString() },
   ];
 
   const schoolSettings: SchoolSettings = {

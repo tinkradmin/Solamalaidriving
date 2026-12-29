@@ -1,7 +1,12 @@
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
-import { CrmDatabase, createSeedDatabase, DEFAULT_COURSES } from "@/lib/data/seed-data";
+import {
+  AVENUES_MANAGER_ACCOUNT,
+  CrmDatabase,
+  createSeedDatabase,
+  DEFAULT_COURSES,
+} from "@/lib/data/seed-data";
 import {
   Admission,
   AttendanceStatus,
@@ -272,6 +277,21 @@ export async function readDb(): Promise<CrmDatabase> {
       db.courses = DEFAULT_COURSES.map((c) => ({ ...c }));
       dirty = true;
     }
+    const hasAvenuesManager = db.users.some(
+      (u) => u.email.toLowerCase() === AVENUES_MANAGER_ACCOUNT.email
+    );
+    const avenuesRemoved = db.auditLogs.some(
+      (a) =>
+        a.action === "DELETE_USER_ACCOUNT" &&
+        a.entityId === AVENUES_MANAGER_ACCOUNT.id
+    );
+    if (!hasAvenuesManager && !avenuesRemoved) {
+      db.users.push({
+        ...AVENUES_MANAGER_ACCOUNT,
+        lastLoginAt: new Date().toISOString(),
+      });
+      dirty = true;
+    }
     if (syncEnquiryFollowUpCycle(db, today)) {
       dirty = true;
     }
@@ -343,13 +363,45 @@ export async function logAuthEvent(
   });
 }
 
-export async function authenticatePreviewUser(email: string): Promise<UserAccount | null> {
+function verifyPasswordHash(password: string, storedHash: string): boolean {
+  const [salt, keyHex] = storedHash.split(":");
+  if (!salt || !keyHex) return false;
+  try {
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(keyHex, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function sanitizeUserAccount(user: UserAccount): UserAccount {
+  const { passwordHash, ...safe } = user;
+  void passwordHash;
+  return safe;
+}
+
+export function sanitizeUserAccounts(users: UserAccount[]): UserAccount[] {
+  return users.map(sanitizeUserAccount);
+}
+
+export async function authenticatePreviewUser(
+  email: string,
+  password?: string
+): Promise<UserAccount | null> {
   const db = await readDb();
   const normalized = email.trim().toLowerCase();
   const found = db.users.find(
     (u) => u.email.toLowerCase() === normalized && u.status === "active"
   );
-  return found ?? null;
+  if (!found) return null;
+  if (found.passwordHash) {
+    if (!password || !verifyPasswordHash(password, found.passwordHash)) {
+      return null;
+    }
+  }
+  return sanitizeUserAccount(found);
 }
 
 export async function createEnquiryRecord(input: {

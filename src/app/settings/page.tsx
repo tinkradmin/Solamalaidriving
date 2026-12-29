@@ -1,7 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
-import { readDb } from "@/lib/data/store";
+import { readDb, sanitizeUserAccounts } from "@/lib/data/store";
 import { todayIsoDate } from "@/lib/format";
 import { SettingsClient } from "@/components/SettingsClient";
 
@@ -19,7 +19,7 @@ export default async function SettingsPage() {
       today={todayIsoDate()}
       initialSettings={db.schoolSettings}
       initialCourses={isAdmin ? db.courses : []}
-      initialUsers={isAdmin ? [] : db.users}
+      initialUsers={isAdmin ? [] : sanitizeUserAccounts(db.users)}
     />
   );
 }

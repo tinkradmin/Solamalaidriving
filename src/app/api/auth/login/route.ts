@@ -78,12 +78,12 @@ export async function POST(request: NextRequest) {
     }
 
     // Preview mode login (when Supabase env vars are not configured yet)
-    const user = await authenticatePreviewUser(email);
+    const user = await authenticatePreviewUser(email, password);
     if (!user) {
       return NextResponse.json(
         {
           error:
-            "Account not found or inactive. Use meenakshi@solamalaidrivingschool.in (Admin) or ramesh@solamalaidrivingschool.in (Manager).",
+            "Invalid email or password, or account is inactive.",
         },
         { status: 401 }
       );
