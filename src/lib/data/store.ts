@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+import { getDataDir, getDbFilePath, switchToTempDataDir } from "@/lib/data/paths";
 import {
   AVENUES_MANAGER_ACCOUNT,
   CrmDatabase,
@@ -214,9 +215,6 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
   return changed;
 }
 
-const DATA_DIR = path.join(process.cwd(), ".data");
-const DB_FILE = path.join(DATA_DIR, "preview-db.json");
-
 function uid(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
@@ -243,18 +241,43 @@ const dbCache: DbCacheState =
 let writeQueue: Promise<unknown> = globalForDb.__solamalaiWriteQueue ?? Promise.resolve();
 
 async function persistDb(db: CrmDatabase, syncedDate: string): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  await fs.writeFile(DB_FILE, JSON.stringify(db), "utf8");
-  const stat = await fs.stat(DB_FILE);
-  dbCache.db = db;
-  dbCache.mtimeMs = stat.mtimeMs;
-  dbCache.lastSyncedDate = syncedDate;
+  const serialized = JSON.stringify(db);
+  try {
+    const dir = getDataDir();
+    const file = getDbFilePath();
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(file, serialized, "utf8");
+    const stat = await fs.stat(file);
+    dbCache.db = db;
+    dbCache.mtimeMs = stat.mtimeMs;
+    dbCache.lastSyncedDate = syncedDate;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "EROFS" || code === "EACCES" || code === "EPERM") {
+      try {
+        const tmpDir = switchToTempDataDir();
+        const tmpFile = path.join(tmpDir, "preview-db.json");
+        await fs.mkdir(tmpDir, { recursive: true });
+        await fs.writeFile(tmpFile, serialized, "utf8");
+        const stat = await fs.stat(tmpFile);
+        dbCache.db = db;
+        dbCache.mtimeMs = stat.mtimeMs;
+        dbCache.lastSyncedDate = syncedDate;
+        return;
+      } catch {
+        // Fall through to in-memory cache so SSR never crashes
+      }
+    }
+    dbCache.db = db;
+    dbCache.lastSyncedDate = syncedDate;
+  }
 }
 
 export async function readDb(): Promise<CrmDatabase> {
   const today = todayIsoDate();
   try {
-    const stat = await fs.stat(DB_FILE);
+    const file = getDbFilePath();
+    const stat = await fs.stat(file);
     if (dbCache.db && dbCache.mtimeMs === stat.mtimeMs) {
       if (dbCache.lastSyncedDate !== today) {
         const changed = syncEnquiryFollowUpCycle(dbCache.db, today);
@@ -267,7 +290,7 @@ export async function readDb(): Promise<CrmDatabase> {
       return dbCache.db;
     }
 
-    const raw = await fs.readFile(DB_FILE, "utf8");
+    const raw = await fs.readFile(file, "utf8");
     const db = JSON.parse(raw) as CrmDatabase;
     let dirty = false;
     const hasLegacyCatalog =
@@ -304,6 +327,9 @@ export async function readDb(): Promise<CrmDatabase> {
     }
     return db;
   } catch {
+    if (dbCache.db) {
+      return dbCache.db;
+    }
     const seed = createSeedDatabase();
     syncEnquiryFollowUpCycle(seed, today);
     await persistDb(seed, today);
@@ -1315,7 +1341,7 @@ export async function updateLicenceTrackingRecord(input: {
 
     let doc: StudentDocument | undefined;
     if (input.document && input.document.fileName) {
-      const docsDir = path.join(DATA_DIR, "documents", input.studentId);
+      const docsDir = path.join(getDataDir(), "documents", input.studentId);
       await fs.mkdir(docsDir, { recursive: true });
       const safeName = `${Date.now()}-${input.document.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       const diskPath = path.join(docsDir, safeName);
@@ -1451,7 +1477,7 @@ async function saveUploadedMedia(
   file?: UploadedMediaInput
 ): Promise<{ url: string; fileName: string } | null> {
   if (!file || !file.fileName || !file.base64Content) return null;
-  const uploadDir = path.join(DATA_DIR, "uploads", folder);
+  const uploadDir = path.join(getDataDir(), "uploads", folder);
   await fs.mkdir(uploadDir, { recursive: true });
   const safeName = `${Date.now()}-${file.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   const diskPath = path.join(uploadDir, safeName);

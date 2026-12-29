@@ -5,12 +5,14 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { CrmAction, hasPermission } from "@/lib/auth/rbac";
 import {
+  decodePreviewSessionPayload,
+  PREVIEW_SESSION_COOKIE,
   VERIFIED_SESSION_HEADER,
   verifySignedSession,
 } from "@/lib/auth/edge-token";
 import { UserRole } from "@/types/crm";
 
-export const PREVIEW_SESSION_COOKIE = "solamalai_preview_session";
+export { PREVIEW_SESSION_COOKIE };
 
 export interface SessionUser {
   id: string;
@@ -26,29 +28,9 @@ function encodePreviewSession(user: Omit<SessionUser, "mode">): string {
 }
 
 function decodePreviewSession(raw?: string): SessionUser | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-    if (
-      parsed &&
-      typeof parsed.id === "string" &&
-      typeof parsed.email === "string" &&
-      typeof parsed.fullName === "string" &&
-      (parsed.role === "admin" || parsed.role === "manager")
-    ) {
-      return {
-        id: parsed.id,
-        email: parsed.email,
-        fullName: parsed.fullName,
-        role: parsed.role,
-        branch: parsed.branch || "Madurai Main (TN 58)",
-        mode: "preview",
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const parsed = decodePreviewSessionPayload(raw);
+  if (!parsed) return null;
+  return { ...parsed, mode: "preview" };
 }
 
 export function buildPreviewSessionCookieValue(user: Omit<SessionUser, "mode">): string {

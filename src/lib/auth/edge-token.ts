@@ -1,5 +1,6 @@
 import { UserRole } from "@/types/crm";
 
+export const PREVIEW_SESSION_COOKIE = "solamalai_preview_session";
 export const VERIFIED_SESSION_HEADER = "x-solamalai-verified-session";
 export const SUPABASE_CACHE_COOKIE = "solamalai_sb_session_cache";
 
@@ -81,6 +82,37 @@ export async function signVerifiedSession(
   const key = await getHmacKey();
   const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(body));
   return `${body}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+export function decodePreviewSessionPayload(raw?: string): {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+  branch: string;
+} | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(decoder.decode(fromBase64Url(raw)));
+    if (
+      parsed &&
+      typeof parsed.id === "string" &&
+      typeof parsed.email === "string" &&
+      typeof parsed.fullName === "string" &&
+      (parsed.role === "admin" || parsed.role === "manager")
+    ) {
+      return {
+        id: parsed.id,
+        email: parsed.email,
+        fullName: parsed.fullName,
+        role: parsed.role,
+        branch: parsed.branch || "Madurai Main (TN 58)",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export async function verifySignedSession(

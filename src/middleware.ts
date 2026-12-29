@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { canRoleAccessRoute, defaultHomeForRole } from "@/lib/auth/rbac";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
-import { PREVIEW_SESSION_COOKIE } from "@/lib/auth/session";
 import {
+  decodePreviewSessionPayload,
   hashSupabaseCookies,
+  PREVIEW_SESSION_COOKIE,
   signVerifiedSession,
   SUPABASE_CACHE_COOKIE,
   VERIFIED_SESSION_HEADER,
@@ -121,15 +122,9 @@ export async function middleware(request: NextRequest) {
     }
   } else {
     const raw = request.cookies.get(PREVIEW_SESSION_COOKIE)?.value;
-    if (raw) {
-      try {
-        const parsed = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
-        if (parsed?.role === "admin" || parsed?.role === "manager") {
-          role = parsed.role;
-        }
-      } catch {
-        role = null;
-      }
+    const parsed = decodePreviewSessionPayload(raw);
+    if (parsed) {
+      role = parsed.role;
     }
   }
 

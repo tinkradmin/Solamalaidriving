@@ -2,8 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
-
-const UPLOAD_ROOT = path.resolve(process.cwd(), ".data", "uploads");
+import { getDataDir } from "@/lib/data/paths";
 
 const MIME_MAP: Record<string, string> = {
   ".png": "image/png",
@@ -20,9 +19,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const uploadRoot = path.resolve(getDataDir(), "uploads");
   const relPath = request.nextUrl.searchParams.get("path") || "";
-  const resolved = path.resolve(UPLOAD_ROOT, relPath);
-  if (!resolved.startsWith(UPLOAD_ROOT + path.sep)) {
+  const resolved = path.resolve(uploadRoot, relPath);
+  if (!resolved.startsWith(uploadRoot + path.sep)) {
     return NextResponse.json({ error: "Invalid file path" }, { status: 400 });
   }
 
