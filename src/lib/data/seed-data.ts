@@ -268,102 +268,11 @@ export function createSeedDatabase(): CrmDatabase {
     status: "Draft",
   }));
 
-  const enquiries: Enquiry[] = [
-    {
-      id: "enq-1",
-      prospectName: "Divya Bharathi",
-      mobile: "9486231047",
-      enquiryDate: today,
-      courseInterest: "Advanced",
-      source: "Website",
-      notes: "Ready for Dec morning batch; requested fee breakdown.",
-      status: "Follow-up Due",
-      assignedTo: "Meenakshi Sundaram",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "enq-2",
-      prospectName: "Aravind Kumar",
-      mobile: "9842589014",
-      enquiryDate: "2026-11-20",
-      courseInterest: "Basic",
-      source: "Phone Call",
-      notes: "Requested weekend simulator slot details.",
-      status: "Follow-up Due",
-      assignedTo: "Meenakshi Sundaram",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "enq-3",
-      prospectName: "Deepak Rajendran",
-      mobile: "9894210344",
-      enquiryDate: "2026-11-18",
-      courseInterest: "Basic",
-      source: "Walk-in",
-      notes: "Visited Madurai Main desk and confirmed morning batch.",
-      status: "Converted",
-      assignedTo: "Meenakshi Sundaram",
-      createdAt: new Date().toISOString(),
-    },
-    {
-      id: "enq-4",
-      prospectName: "Sangeetha R",
-      mobile: "9600451822",
-      enquiryDate: today,
-      courseInterest: "Refreshment",
-      source: "Referral",
-      notes: "Needs ladies instructor morning slot.",
-      status: "New",
-      assignedTo: "Meenakshi Sundaram",
-      createdAt: new Date().toISOString(),
-    },
-  ];
+  const enquiries: Enquiry[] = [];
 
-  const followUps: FollowUp[] = [
-    {
-      id: "fu-1",
-      enquiryId: "enq-1",
-      prospectName: "Divya Bharathi",
-      mobile: "9486231047",
-      courseInterest: "Advanced",
-      dueDate: today,
-      dueTime: "10:30",
-      assignedUser: "Meenakshi Sundaram",
-      templateName: "Enquiry Follow-up",
-      notes: "Ready for Dec morning batch; needs fee breakdown.",
-      status: "Due Today",
-    },
-    {
-      id: "fu-2",
-      enquiryId: "enq-2",
-      prospectName: "Aravind Kumar",
-      mobile: "9842589014",
-      courseInterest: "Basic",
-      dueDate: "2026-11-21",
-      dueTime: "11:00",
-      assignedUser: "Meenakshi Sundaram",
-      templateName: "Enquiry Follow-up",
-      notes: "Requested weekend simulator slot details.",
-      status: "Overdue",
-    },
-  ];
+  const followUps: FollowUp[] = [];
 
-  const messageLogs: MessageLog[] = [
-    {
-      id: "msg-1",
-      followUpId: "fu-1",
-      enquiryId: "enq-1",
-      channel: "whatsapp",
-      recipient: "9486231047",
-      templateName: "Enquiry Follow-up",
-      messageBody:
-        "Vanakkam Divya Bharathi, greetings from Solamalai Driving School (Madurai Main). Following up on your 2W + LMV Combo enquiry.",
-      scheduledAt: new Date().toISOString(),
-      providerStatus: "provider_unconfigured",
-      providerResponse: "No active WhatsApp Business / SMS provider configured in .env.local",
-      createdAt: new Date().toISOString(),
-    },
-  ];
+  const messageLogs: MessageLog[] = [];
 
   const students: Student[] = [];
 
