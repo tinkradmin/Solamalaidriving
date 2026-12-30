@@ -276,6 +276,17 @@ function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
     db.enquiriesClearedV1 = true;
     dirty = true;
   }
+  if (!db.admissionsClearedV1) {
+    db.students = [];
+    db.admissions = [];
+    db.feePayments = [];
+    db.courseProgress = [];
+    db.classBookings = [];
+    db.documents = [];
+    db.incomeExpenses = db.incomeExpenses.filter((entry) => !entry.feePaymentId);
+    db.admissionsClearedV1 = true;
+    dirty = true;
+  }
   if (syncEnquiryFollowUpCycle(db, today)) {
     dirty = true;
   }

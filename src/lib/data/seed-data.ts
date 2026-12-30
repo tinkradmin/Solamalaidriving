@@ -44,6 +44,7 @@ export interface CrmDatabase {
   reminderTemplates: ReminderTemplate[];
   auditLogs: AuditLogEntry[];
   enquiriesClearedV1?: boolean;
+  admissionsClearedV1?: boolean;
 }
 
 export const DEFAULT_COURSES: CoursePackage[] = [
@@ -439,5 +440,6 @@ export function createSeedDatabase(): CrmDatabase {
     reminderTemplates,
     auditLogs,
     enquiriesClearedV1: true,
+    admissionsClearedV1: true,
   };
 }
