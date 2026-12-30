@@ -282,30 +282,43 @@ export function EnquiriesClient({
 
   async function handleStatusChange(status: EnquiryStatus) {
     if (!selected) return;
+    const targetId = selected.id;
+    const previousEnquiry = selected;
+    if (previousEnquiry.status === status) return;
     setActionError(null);
-    setActionToast(null);
+    setActionToast(`Status updated to ${status}.`);
     setBusyAction("status");
+    setEnquiries((prev) =>
+      prev.map((e) => (e.id === targetId ? { ...e, status } : e))
+    );
     try {
       const res = await fetch("/api/enquiries", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: selected.id, status }),
+        body: JSON.stringify({ id: targetId, status }),
       });
       const data = await res.json();
       if (!res.ok) {
+        setEnquiries((prev) =>
+          prev.map((e) => (e.id === targetId ? previousEnquiry : e))
+        );
+        setActionToast(null);
         setActionError(data.error || "Unable to update enquiry status");
         return;
       }
       setEnquiries((prev) =>
-        prev.map((e) => (e.id === selected.id ? data.enquiry || { ...e, status } : e))
+        prev.map((e) => (e.id === targetId ? data.enquiry || { ...e, status } : e))
       );
       if (Array.isArray(data.enquiryFollowUps)) {
         mergeEnquiryFollowUps(data.enquiryFollowUps);
       } else if (Array.isArray(data.followUps)) {
         setFollowUps(data.followUps);
       }
-      setActionToast(`Status updated to ${status}.`);
     } catch {
+      setEnquiries((prev) =>
+        prev.map((e) => (e.id === targetId ? previousEnquiry : e))
+      );
+      setActionToast(null);
       setActionError("Network error while updating enquiry status.");
     } finally {
       setBusyAction(null);

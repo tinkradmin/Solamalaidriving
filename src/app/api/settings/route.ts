@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { hasPermission } from "@/lib/auth/rbac";
 import { getCurrentSession } from "@/lib/auth/session";
@@ -144,6 +145,10 @@ export async function PATCH(request: NextRequest) {
       actorName: user.fullName,
       actorRole: user.role,
     });
+
+    if (body.schoolSettings || body.coursePackage) {
+      revalidatePath("/");
+    }
 
     return NextResponse.json({
       schoolSettings: db.schoolSettings,

@@ -417,7 +417,7 @@ export function addAudit(
     createdAt: new Date().toISOString(),
   };
   db.auditLogs.unshift(entry);
-  db.auditLogs = db.auditLogs.slice(0, 300);
+  db.auditLogs = db.auditLogs.slice(0, 80);
   return entry;
 }
 

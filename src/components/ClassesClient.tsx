@@ -277,15 +277,30 @@ export function ClassesClient({
   }
 
   async function handleUpdateStatus(bookingId: string, status: BookingStatus) {
-    const res = await fetch("/api/classes", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bookingId, status }),
-    });
-    const data = await res.json();
-    if (res.ok && data.booking) {
+    const previousBooking = bookings.find((b) => b.id === bookingId);
+    if (!previousBooking || previousBooking.status === status) return;
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
+    );
+    try {
+      const res = await fetch("/api/classes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId, status }),
+      });
+      const data = await res.json();
+      if (res.ok && data.booking) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? data.booking : b))
+        );
+      } else {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? previousBooking : b))
+        );
+      }
+    } catch {
       setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? data.booking : b))
+        prev.map((b) => (b.id === bookingId ? previousBooking : b))
       );
     }
   }

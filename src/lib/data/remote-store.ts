@@ -7,6 +7,8 @@ const STATE_OBJECT_KEY = "preview-db.json";
 const globalForRemote = globalThis as typeof globalThis & {
   __solamalaiRemoteClient?: SupabaseClient | null;
   __solamalaiBucketReady?: boolean;
+  __solamalaiRemoteEtag?: string | null;
+  __solamalaiRemoteSnapshot?: CrmDatabase | null;
 };
 
 export function isRemoteStoreEnabled(): boolean {
@@ -61,30 +63,39 @@ async function ensureStateBucket(client: SupabaseClient): Promise<boolean> {
 }
 
 export async function loadRemoteDb(): Promise<CrmDatabase | null> {
-  const client = getRemoteClient();
-  if (!client) return null;
+  if (!isRemoteStoreEnabled()) return null;
   try {
-    const ok = await ensureStateBucket(client);
-    if (!ok) return null;
-
     const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim().replace(/\/+$/, "");
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${serviceKey}`,
+      apikey: serviceKey,
+      "Cache-Control": "no-cache, no-store, max-age=0",
+      Pragma: "no-cache",
+    };
+    if (globalForRemote.__solamalaiRemoteEtag && globalForRemote.__solamalaiRemoteSnapshot) {
+      headers["If-None-Match"] = globalForRemote.__solamalaiRemoteEtag;
+    }
+
     const res = await fetch(
-      `${baseUrl}/storage/v1/object/${STATE_BUCKET}/${STATE_OBJECT_KEY}?t=${Date.now()}`,
+      `${baseUrl}/storage/v1/object/${STATE_BUCKET}/${STATE_OBJECT_KEY}`,
       {
-        headers: {
-          Authorization: `Bearer ${serviceKey}`,
-          apikey: serviceKey,
-          "Cache-Control": "no-cache, no-store, max-age=0",
-          Pragma: "no-cache",
-        },
+        headers,
         cache: "no-store",
       }
     );
+    if (res.status === 304 && globalForRemote.__solamalaiRemoteSnapshot) {
+      return structuredClone(globalForRemote.__solamalaiRemoteSnapshot);
+    }
     if (!res.ok) return null;
+
     const text = await res.text();
     if (!text) return null;
-    return JSON.parse(text) as CrmDatabase;
+    const parsed = JSON.parse(text) as CrmDatabase;
+    const etag = res.headers.get("etag");
+    globalForRemote.__solamalaiRemoteEtag = etag;
+    globalForRemote.__solamalaiRemoteSnapshot = parsed;
+    return structuredClone(parsed);
   } catch {
     return null;
   }
@@ -94,16 +105,25 @@ export async function saveRemoteDb(db: CrmDatabase): Promise<boolean> {
   const client = getRemoteClient();
   if (!client) return false;
   try {
-    const ok = await ensureStateBucket(client);
-    if (!ok) return false;
     const body = Buffer.from(JSON.stringify(db), "utf8");
-    const { error } = await client.storage
-      .from(STATE_BUCKET)
-      .upload(STATE_OBJECT_KEY, body, {
+    const uploadOnce = () =>
+      client.storage.from(STATE_BUCKET).upload(STATE_OBJECT_KEY, body, {
         contentType: "application/json",
         upsert: true,
         cacheControl: "no-cache, no-store, max-age=0",
       });
+
+    let { error } = await uploadOnce();
+    if (error) {
+      const ok = await ensureStateBucket(client);
+      if (ok) {
+        ({ error } = await uploadOnce());
+      }
+    }
+    if (!error) {
+      globalForRemote.__solamalaiRemoteEtag = null;
+      globalForRemote.__solamalaiRemoteSnapshot = structuredClone(db);
+    }
     return !error;
   } catch {
     return false;

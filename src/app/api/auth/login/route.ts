@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -41,22 +41,28 @@ export async function POST(request: NextRequest) {
       if (!supabase) {
         return NextResponse.json({ error: "Supabase unavailable" }, { status: 500 });
       }
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (error || !data.user) {
-        const verifiedLocalUser = await authenticatePasswordVerifiedUser(
+      const [sbResult, verifiedLocalUser] = await Promise.all([
+        supabase.auth.signInWithPassword({
           email,
-          password
-        );
+          password,
+        }),
+        authenticatePasswordVerifiedUser(email, password),
+      ]);
+      const { data, error } = sbResult;
+      if (error || !data.user) {
         if (verifiedLocalUser) {
-          await logAuthEvent(
-            verifiedLocalUser.fullName,
-            verifiedLocalUser.role,
-            "LOGIN",
-            `Verified CRM sign-in from ${verifiedLocalUser.email}`
-          );
+          after(async () => {
+            try {
+              await logAuthEvent(
+                verifiedLocalUser.fullName,
+                verifiedLocalUser.role,
+                "LOGIN",
+                `Verified CRM sign-in from ${verifiedLocalUser.email}`
+              );
+            } catch {
+              // Non-blocking audit log
+            }
+          });
           const signedToken = await signVerifiedSession({
             id: verifiedLocalUser.id,
             email: verifiedLocalUser.email,
@@ -142,7 +148,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await logAuthEvent(user.fullName, user.role, "LOGIN", `Preview sign-in from ${user.email}`);
+    after(async () => {
+      try {
+        await logAuthEvent(
+          user.fullName,
+          user.role,
+          "LOGIN",
+          `Preview sign-in from ${user.email}`
+        );
+      } catch {
+        // Non-blocking audit log
+      }
+    });
 
     const cookieVal = buildPreviewSessionCookieValue({
       id: user.id,

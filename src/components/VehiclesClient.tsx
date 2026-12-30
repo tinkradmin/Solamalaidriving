@@ -178,20 +178,36 @@ export function VehiclesClient({
     nextStatus: "Active" | "In service"
   ) {
     if (!canUpdateVehicleStatus || v.status === nextStatus) return;
+    const previousStatus = v.status;
     setBannerError(null);
-    const res = await fetch("/api/vehicles", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vehicleId: v.id, status: nextStatus }),
-    });
-    if (res.ok) {
+    setVehicles((prev) =>
+      prev.map((item) => (item.id === v.id ? { ...item, status: nextStatus } : item))
+    );
+    setBannerToast(`Updated ${v.registrationNumber} status to ${nextStatus}.`);
+    try {
+      const res = await fetch("/api/vehicles", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vehicleId: v.id, status: nextStatus }),
+      });
+      if (!res.ok) {
+        setVehicles((prev) =>
+          prev.map((item) =>
+            item.id === v.id ? { ...item, status: previousStatus } : item
+          )
+        );
+        setBannerToast(null);
+        const data = await res.json().catch(() => ({}));
+        setBannerError(data.error || "Unable to update vehicle status");
+      }
+    } catch {
       setVehicles((prev) =>
-        prev.map((item) => (item.id === v.id ? { ...item, status: nextStatus } : item))
+        prev.map((item) =>
+          item.id === v.id ? { ...item, status: previousStatus } : item
+        )
       );
-      setBannerToast(`Updated ${v.registrationNumber} status to ${nextStatus}.`);
-    } else {
-      const data = await res.json().catch(() => ({}));
-      setBannerError(data.error || "Unable to update vehicle status");
+      setBannerToast(null);
+      setBannerError("Network error while updating vehicle status");
     }
   }
 
@@ -397,19 +413,52 @@ export function VehiclesClient({
   }
 
   async function handleChangeAttendance(member: StaffMember, next: AttendanceStatus) {
-    const res = await fetch("/api/vehicles", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "attendance",
-        staffId: member.id,
-        attendanceDate: today,
-        status: next,
-      }),
+    const previousAttendance = attendance;
+    setAttendance((prev) => {
+      const exists = prev.some(
+        (a) => a.staffId === member.id && a.attendanceDate === today
+      );
+      if (exists) {
+        return prev.map((a) =>
+          a.staffId === member.id && a.attendanceDate === today
+            ? { ...a, status: next }
+            : a
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: `temp-${member.id}`,
+          staffId: member.id,
+          staffName: member.fullName,
+          designation: member.designation,
+          attendanceDate: today,
+          status: next,
+          checkIn: "",
+          checkOut: "",
+          remarks: "",
+        },
+      ];
     });
-    const data = await res.json();
-    if (res.ok) {
-      setAttendance(data.attendance);
+    try {
+      const res = await fetch("/api/vehicles", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance",
+          staffId: member.id,
+          attendanceDate: today,
+          status: next,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.attendance)) {
+        setAttendance(data.attendance);
+      } else {
+        setAttendance(previousAttendance);
+      }
+    } catch {
+      setAttendance(previousAttendance);
     }
   }
 

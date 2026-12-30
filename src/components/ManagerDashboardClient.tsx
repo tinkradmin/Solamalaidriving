@@ -115,19 +115,34 @@ export function ManagerDashboardClient({
     record: StaffAttendanceRecord,
     nextStatus: AttendanceStatus
   ) {
-    const res = await fetch("/api/staff", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "attendance",
-        staffId: record.staffId,
-        attendanceDate: today,
-        status: nextStatus,
-      }),
-    });
-    if (res.ok) {
+    const previousStatus = record.status;
+    if (previousStatus === nextStatus) return;
+    setAttendance((prev) =>
+      prev.map((a) => (a.staffId === record.staffId ? { ...a, status: nextStatus } : a))
+    );
+    try {
+      const res = await fetch("/api/staff", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "attendance",
+          staffId: record.staffId,
+          attendanceDate: today,
+          status: nextStatus,
+        }),
+      });
+      if (!res.ok) {
+        setAttendance((prev) =>
+          prev.map((a) =>
+            a.staffId === record.staffId ? { ...a, status: previousStatus } : a
+          )
+        );
+      }
+    } catch {
       setAttendance((prev) =>
-        prev.map((a) => (a.staffId === record.staffId ? { ...a, status: nextStatus } : a))
+        prev.map((a) =>
+          a.staffId === record.staffId ? { ...a, status: previousStatus } : a
+        )
       );
     }
   }

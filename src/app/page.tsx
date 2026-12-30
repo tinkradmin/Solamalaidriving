@@ -1,7 +1,7 @@
 import { readDb } from "@/lib/data/store";
 import { LandingClient } from "@/components/LandingClient";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export default async function HomePage() {
   const db = await readDb();

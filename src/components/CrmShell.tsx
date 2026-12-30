@@ -113,7 +113,6 @@ export function CrmShell({
               <Link
                 key={item.href}
                 href={item.href}
-                prefetch={false}
                 onClick={() => setMobileMenuOpen(false)}
                 aria-current={active ? "page" : undefined}
                 className={`flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-sm rounded-md font-label text-label-lg transition-all duration-state-change ${
