@@ -562,6 +562,8 @@ export function LandingClient({ schoolSettings, courses }: LandingClientProps) {
         <div className="max-w-7xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md flex items-center justify-center text-center">
           <a
             href="https://www.tinkrspace.com"
+            target="_blank"
+            rel="noopener noreferrer"
             className="font-body text-body-sm text-light-on-surface-variant hover:text-light-primary hover:underline transition-colors"
           >
             © 2026 TINKR. All rights reserved.
