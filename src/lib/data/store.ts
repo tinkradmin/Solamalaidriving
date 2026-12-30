@@ -43,6 +43,10 @@ import {
   VehicleLog,
 } from "@/types/crm";
 import { addDaysIsoDate, currentMonthKey, doTimeSlotsOverlap, normalizeMobile, todayIsoDate } from "@/lib/format";
+import type {
+  ParsedStudentImportRow,
+  StudentImportRowError,
+} from "@/lib/import/student-excel";
 
 export const FOLLOW_UP_STAGES: Array<{
   stage: 1 | 2 | 3 | 4;
@@ -998,6 +1002,232 @@ export async function createStudentAdmission(input: {
     );
 
     return { ok: true, student, admission, payment };
+  });
+}
+
+function resolveImportCourse(
+  courses: CoursePackage[],
+  hint: string
+): CoursePackage {
+  const clean = hint.trim().toLowerCase();
+  if (clean) {
+    const exact = courses.find(
+      (c) =>
+        c.id.toLowerCase() === clean ||
+        c.code.toLowerCase() === clean ||
+        c.name.toLowerCase() === clean
+    );
+    if (exact) return exact;
+    const partial = courses.find(
+      (c) =>
+        c.name.toLowerCase().includes(clean) ||
+        clean.includes(c.name.toLowerCase())
+    );
+    if (partial) return partial;
+  }
+  return courses[0];
+}
+
+export async function importStudentsBatch(input: {
+  rows: ParsedStudentImportRow[];
+  allowSharedFamilyNumber?: boolean;
+  actorName: string;
+  actorRole: UserRole;
+}): Promise<{
+  importedCount: number;
+  skipped: StudentImportRowError[];
+  admissions: Admission[];
+  payments: FeePayment[];
+  importedStudents: Array<{
+    row: number;
+    studentName: string;
+    registerNumber: string;
+    courseName: string;
+  }>;
+}> {
+  return mutateDb((db) => {
+    const mobileCounts = new Map<string, number>();
+    for (const s of db.students) {
+      const mob = normalizeMobile(s.mobile);
+      mobileCounts.set(mob, (mobileCounts.get(mob) ?? 0) + 1);
+    }
+
+    const skipped: StudentImportRowError[] = [];
+    const newStudents: Student[] = [];
+    const newAdmissions: Admission[] = [];
+    const newProgress: CourseProgress[] = [];
+    const newPayments: FeePayment[] = [];
+    const newFinanceEntries: IncomeExpenseEntry[] = [];
+    const importedStudents: Array<{
+      row: number;
+      studentName: string;
+      registerNumber: string;
+      courseName: string;
+    }> = [];
+
+    let paymentSeq = db.feePayments.length;
+
+    for (const row of input.rows) {
+      const existingCount = mobileCounts.get(row.mobile) ?? 0;
+      if (existingCount > 0 && !input.allowSharedFamilyNumber) {
+        skipped.push({
+          row: row.rowNumber,
+          name: row.fullName,
+          mobile: row.mobile,
+          reason: "Mobile number already exists (skipped duplicate).",
+        });
+        continue;
+      }
+
+      const nextCount = existingCount + 1;
+      mobileCounts.set(row.mobile, nextCount);
+      const sharedFamilyNumber = existingCount > 0;
+      const registerNumber = sharedFamilyNumber
+        ? `${row.mobile}-${nextCount}`
+        : row.mobile;
+
+      const course = resolveImportCourse(db.courses, row.courseHint);
+      const courseFee =
+        row.courseFee !== undefined ? Math.round(row.courseFee) : course.feeAmount;
+      const discount = Math.min(Math.max(0, Math.round(row.discount)), courseFee);
+      const totalPayable = Math.max(courseFee - discount, 0);
+      const amountPaid = Math.min(Math.max(0, Math.round(row.amountPaid)), totalPayable);
+      const balance = Math.max(totalPayable - amountPaid, 0);
+
+      const student: Student = {
+        id: uid("stu"),
+        registerNumber,
+        fullName: row.fullName,
+        mobile: row.mobile,
+        email: row.email || undefined,
+        sharedFamilyNumber,
+        address: row.address || "Madurai",
+        admissionDate: row.admissionDate,
+        status: row.status,
+        notes: row.notes,
+      };
+
+      const admissionStatus: Admission["status"] =
+        row.status === "Completed"
+          ? "Completed"
+          : row.status === "Inactive"
+          ? "Cancelled"
+          : "Active";
+
+      const admission: Admission = {
+        id: uid("adm"),
+        studentId: student.id,
+        courseId: course.id,
+        courseName: course.name,
+        admissionDate: row.admissionDate,
+        courseFee,
+        discount,
+        totalPayable,
+        amountPaid,
+        balance,
+        status: admissionStatus,
+        notes: row.notes,
+      };
+
+      const progress: CourseProgress = {
+        studentId: student.id,
+        studentName: student.fullName,
+        registerNumber: student.registerNumber,
+        courseName: course.name,
+        theoryRequired: course.theorySessions,
+        theoryCompleted: Math.min(row.theoryCompleted, course.theorySessions),
+        simulatorRequired: course.simulatorSessions,
+        simulatorCompleted: Math.min(row.simulatorCompleted, course.simulatorSessions),
+        onroadRequired: course.onroadSessions,
+        onroadCompleted: Math.min(row.onroadCompleted, course.onroadSessions),
+        llrStatus: row.llrStatus,
+        llrNumber: row.llrNumber,
+        llrExpiryDate: row.llrExpiryDate,
+        dlStatus: row.dlStatus,
+        dlScheduledDate: row.dlScheduledDate,
+        dlNumber: row.dlNumber,
+      };
+
+      newStudents.push(student);
+      newAdmissions.push(admission);
+      newProgress.push(progress);
+      importedStudents.push({
+        row: row.rowNumber,
+        studentName: student.fullName,
+        registerNumber: student.registerNumber,
+        courseName: course.name,
+      });
+
+      if (amountPaid > 0) {
+        paymentSeq += 1;
+        const year = row.admissionDate.slice(0, 4) || "2026";
+        const receiptNo = `REC-${year}-${1185 + paymentSeq}`;
+        const payment: FeePayment = {
+          id: uid("payrec"),
+          studentId: student.id,
+          admissionId: admission.id,
+          studentName: student.fullName,
+          registerNumber: student.registerNumber,
+          amount: amountPaid,
+          paymentDate: row.admissionDate,
+          paymentMode: row.paymentMode,
+          receiptNumber: receiptNo,
+          referenceNumber: receiptNo,
+          remarks: "Imported existing student fee payment",
+          recordedBy: input.actorName,
+        };
+        newPayments.push(payment);
+
+        newFinanceEntries.push({
+          id: uid("fin"),
+          transactionType: "income",
+          category: "Student Fees",
+          amount: amountPaid,
+          transactionDate: row.admissionDate,
+          paymentMode: payment.paymentMode,
+          referenceNumber: receiptNo,
+          description: `Fee · ${student.fullName}`,
+          feePaymentId: payment.id,
+          createdBy: input.actorName,
+        });
+      }
+
+      const matchedEnquiries = db.enquiries.filter(
+        (e) => e.status !== "Converted" && normalizeMobile(e.mobile) === row.mobile
+      );
+      for (const enq of matchedEnquiries) {
+        enq.status = "Converted";
+        stopPendingFollowUps(db, enq.id, student.id);
+      }
+    }
+
+    if (newStudents.length > 0) {
+      db.students = [...newStudents, ...db.students];
+      db.admissions = [...newAdmissions, ...db.admissions];
+      db.courseProgress = [...newProgress, ...db.courseProgress];
+      if (newPayments.length > 0) {
+        db.feePayments = [...newPayments, ...db.feePayments];
+        db.incomeExpenses = [...newFinanceEntries, ...db.incomeExpenses];
+      }
+
+      addAudit(
+        db,
+        input.actorName,
+        input.actorRole,
+        "IMPORT_STUDENTS_EXCEL",
+        "student",
+        "batch",
+        `Imported ${newStudents.length} existing student(s) from Excel (${skipped.length} duplicate(s) skipped)`
+      );
+    }
+
+    return {
+      importedCount: newStudents.length,
+      skipped,
+      admissions: newAdmissions,
+      payments: newPayments,
+      importedStudents,
+    };
   });
 }
 
