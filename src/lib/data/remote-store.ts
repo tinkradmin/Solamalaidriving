@@ -26,6 +26,13 @@ function getRemoteClient(): SupabaseClient | null {
           persistSession: false,
           autoRefreshToken: false,
         },
+        global: {
+          fetch: (input, init) =>
+            fetch(input, {
+              ...init,
+              cache: "no-store",
+            }),
+        },
       }
     );
   }
@@ -43,7 +50,7 @@ async function ensureStateBucket(client: SupabaseClient): Promise<boolean> {
     const { error } = await client.storage.createBucket(STATE_BUCKET, {
       public: false,
     });
-    if (!error || error.message.toLowerCase().includes("already exists")) {
+    if (!error || error.message.toLowerCase().includes("already")) {
       globalForRemote.__solamalaiBucketReady = true;
       return true;
     }
@@ -59,11 +66,23 @@ export async function loadRemoteDb(): Promise<CrmDatabase | null> {
   try {
     const ok = await ensureStateBucket(client);
     if (!ok) return null;
-    const { data, error } = await client.storage
-      .from(STATE_BUCKET)
-      .download(STATE_OBJECT_KEY);
-    if (error || !data) return null;
-    const text = await data.text();
+
+    const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim().replace(/\/+$/, "");
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+    const res = await fetch(
+      `${baseUrl}/storage/v1/object/${STATE_BUCKET}/${STATE_OBJECT_KEY}?t=${Date.now()}`,
+      {
+        headers: {
+          Authorization: `Bearer ${serviceKey}`,
+          apikey: serviceKey,
+          "Cache-Control": "no-cache, no-store, max-age=0",
+          Pragma: "no-cache",
+        },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return null;
+    const text = await res.text();
     if (!text) return null;
     return JSON.parse(text) as CrmDatabase;
   } catch {
@@ -83,7 +102,7 @@ export async function saveRemoteDb(db: CrmDatabase): Promise<boolean> {
       .upload(STATE_OBJECT_KEY, body, {
         contentType: "application/json",
         upsert: true,
-        cacheControl: "0",
+        cacheControl: "no-cache, no-store, max-age=0",
       });
     return !error;
   } catch {

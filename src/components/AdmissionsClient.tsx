@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -41,12 +41,26 @@ export function AdmissionsClient({
   const [students, setStudents] = useState<Student[]>(initialStudents);
   const [admissions, setAdmissions] = useState<Admission[]>(initialAdmissions);
   const [payments, setPayments] = useState<FeePayment[]>(initialPayments);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [savingPayment, setSavingPayment] = useState(false);
 
   const [search, setSearch] = useState("");
   const [feeFilter, setFeeFilter] = useState<"all" | "due" | "paid">("all");
   const [selectedStudentId, setSelectedStudentId] = useState(
     initialStudents[0]?.id || ""
   );
+
+  useEffect(() => {
+    setStudents(initialStudents);
+  }, [initialStudents]);
+
+  useEffect(() => {
+    setAdmissions(initialAdmissions);
+  }, [initialAdmissions]);
+
+  useEffect(() => {
+    setPayments(initialPayments);
+  }, [initialPayments]);
 
   // Payment form state
   const selectedStudent =
@@ -67,6 +81,11 @@ export function AdmissionsClient({
   const [payAmount, setPayAmount] = useState(
     String(selectedAdmission?.balance || 0)
   );
+  useEffect(() => {
+    if (selectedAdmission) {
+      setPayAmount(String(selectedAdmission.balance));
+    }
+  }, [selectedAdmission]);
   const [payMode, setPayMode] = useState<PaymentMode>("UPI / GPay");
   const [payRef, setPayRef] = useState("");
   const [payRemarks, setPayRemarks] = useState("");
@@ -112,41 +131,48 @@ export function AdmissionsClient({
     if (!selectedStudent) return;
     setEditError(null);
     setEditToast(null);
+    setSavingEdit(true);
 
-    const res = await fetch("/api/admissions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        studentId: selectedStudent.id,
-        fullName: editName,
-        mobile: editMobile,
-        address: editAddress,
-        email: editEmail,
-        status: editStatus,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setEditError(data.error || "Unable to update student details");
-      return;
+    try {
+      const res = await fetch("/api/admissions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: selectedStudent.id,
+          fullName: editName,
+          mobile: editMobile,
+          address: editAddress,
+          email: editEmail,
+          status: editStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setEditError(data.error || "Unable to update student details");
+        return;
+      }
+
+      setStudents((prev) =>
+        prev.map((s) => (s.id === data.student.id ? data.student : s))
+      );
+      setPayments((prev) =>
+        prev.map((p) =>
+          p.studentId === data.student.id
+            ? {
+                ...p,
+                studentName: data.student.fullName,
+                registerNumber: data.student.registerNumber,
+              }
+            : p
+        )
+      );
+      setEditOpen(false);
+      setEditToast("Student details updated.");
+    } catch {
+      setEditError("Network error while updating student details.");
+    } finally {
+      setSavingEdit(false);
     }
-
-    setStudents((prev) =>
-      prev.map((s) => (s.id === data.student.id ? data.student : s))
-    );
-    setPayments((prev) =>
-      prev.map((p) =>
-        p.studentId === data.student.id
-          ? {
-              ...p,
-              studentName: data.student.fullName,
-              registerNumber: data.student.registerNumber,
-            }
-          : p
-      )
-    );
-    setEditOpen(false);
-    setEditToast("Student details updated.");
   }
 
   const totalPendingAmount = admissions.reduce((s, a) => s + a.balance, 0);
@@ -172,31 +198,38 @@ export function AdmissionsClient({
     if (!selectedStudent) return;
     setPayToast(null);
     setPayError(null);
+    setSavingPayment(true);
 
-    const res = await fetch("/api/payments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        studentId: selectedStudent.id,
-        amount: Number(payAmount),
-        paymentMode: payMode,
-        referenceNumber: payRef,
-        remarks: payRemarks,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setPayError(data.error || "Unable to record payment");
-      return;
+    try {
+      const res = await fetch("/api/payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: selectedStudent.id,
+          amount: Number(payAmount),
+          paymentMode: payMode,
+          referenceNumber: payRef,
+          remarks: payRemarks,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPayError(data.error || "Unable to record payment");
+        return;
+      }
+      setPayments((prev) => [data.payment, ...prev]);
+      setAdmissions((prev) =>
+        prev.map((a) => (a.id === data.admission.id ? data.admission : a))
+      );
+      setPayAmount(String(data.admission.balance));
+      setPayRef("");
+      setPayRemarks("");
+      setPayToast(`Receipt ${data.payment.receiptNumber} recorded & linked to income ledger.`);
+    } catch {
+      setPayError("Network error while recording payment.");
+    } finally {
+      setSavingPayment(false);
     }
-    setPayments((prev) => [data.payment, ...prev]);
-    setAdmissions((prev) =>
-      prev.map((a) => (a.id === data.admission.id ? data.admission : a))
-    );
-    setPayAmount(String(data.admission.balance));
-    setPayRef("");
-    setPayRemarks("");
-    setPayToast(`Receipt ${data.payment.receiptNumber} recorded & linked to income ledger.`);
   }
 
   return (
@@ -489,9 +522,10 @@ export function AdmissionsClient({
                   </button>
                   <button
                     type="submit"
-                    className="px-gutter-md py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                    disabled={savingEdit}
+                    className="px-gutter-md py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60"
                   >
-                    Save changes
+                    {savingEdit ? "Saving..." : "Save changes"}
                   </button>
                 </div>
               </form>
@@ -568,9 +602,10 @@ export function AdmissionsClient({
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                  disabled={savingPayment}
+                  className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-60 transition-colors duration-state-change"
                 >
-                  Record fee payment
+                  {savingPayment ? "Recording..." : "Record fee payment"}
                 </button>
                 {payError && <p className="font-label text-label-md text-light-error">{payError}</p>}
                 {payToast && <p className="font-label text-label-md text-success">{payToast}</p>}

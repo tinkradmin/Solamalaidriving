@@ -228,10 +228,7 @@ interface DbCacheState {
   db: CrmDatabase | null;
   mtimeMs: number;
   lastSyncedDate: string | null;
-  remoteLoadedAt: number;
 }
-
-const REMOTE_READ_CACHE_TTL_MS = 2500;
 
 const globalForDb = globalThis as typeof globalThis & {
   __solamalaiDbCache?: DbCacheState;
@@ -244,7 +241,6 @@ const dbCache: DbCacheState =
     db: null,
     mtimeMs: 0,
     lastSyncedDate: null,
-    remoteLoadedAt: 0,
   });
 
 let writeQueue: Promise<unknown> = globalForDb.__solamalaiWriteQueue ?? Promise.resolve();
@@ -283,7 +279,6 @@ async function persistDb(db: CrmDatabase, syncedDate: string): Promise<void> {
   const serialized = JSON.stringify(db);
   if (isRemoteStoreEnabled()) {
     await saveRemoteDb(db);
-    dbCache.remoteLoadedAt = Date.now();
   }
   try {
     const dir = getDataDir();
@@ -316,30 +311,14 @@ async function persistDb(db: CrmDatabase, syncedDate: string): Promise<void> {
   }
 }
 
-export async function readDb(options?: { bypassRemoteCache?: boolean }): Promise<CrmDatabase> {
+export async function readDb(_options?: { bypassRemoteCache?: boolean }): Promise<CrmDatabase> {
+  void _options;
   const today = todayIsoDate();
 
   if (isRemoteStoreEnabled()) {
-    const cacheFresh =
-      !options?.bypassRemoteCache &&
-      dbCache.db &&
-      Date.now() - dbCache.remoteLoadedAt < REMOTE_READ_CACHE_TTL_MS;
-    if (cacheFresh && dbCache.db) {
-      if (dbCache.lastSyncedDate !== today) {
-        const changed = syncEnquiryFollowUpCycle(dbCache.db, today);
-        if (changed) {
-          await persistDb(dbCache.db, today);
-        } else {
-          dbCache.lastSyncedDate = today;
-        }
-      }
-      return dbCache.db;
-    }
-
     const remoteDb = await loadRemoteDb();
     if (remoteDb) {
       const dirty = normalizeLoadedDb(remoteDb, today);
-      dbCache.remoteLoadedAt = Date.now();
       if (dirty) {
         await persistDb(remoteDb, today);
       } else {
