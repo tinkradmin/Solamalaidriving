@@ -85,10 +85,15 @@ export function CrmShell({
   const navContent = (
     <>
       <div className="flex flex-col gap-gutter-lg p-gutter-md">
-        <Link
-          href="/"
-          prefetch={false}
-          className="flex flex-col gap-1 px-gutter-sm py-gutter-xs"
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            window.location.reload();
+          }}
+          title="Refresh page"
+          aria-label="Refresh current page"
+          className="flex flex-col gap-1 px-gutter-sm py-gutter-xs text-left w-full cursor-pointer"
         >
           <div className="w-full rounded-md bg-white border border-light-outline-variant shadow-sm px-2.5 py-2 flex items-center justify-center">
             <Image
@@ -103,7 +108,7 @@ export function CrmShell({
           <p className="font-body text-body-sm text-light-on-surface-variant px-0.5 leading-tight">
             {user.role === "admin" ? "Driving School CRM" : "Operations Portal"}
           </p>
-        </Link>
+        </button>
 
         <nav aria-label="Main navigation" className="flex flex-col gap-1">
           {visibleItems.map((item) => {
