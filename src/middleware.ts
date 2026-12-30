@@ -5,6 +5,7 @@ import {
   decodePreviewSessionPayload,
   hashSupabaseCookies,
   PREVIEW_SESSION_COOKIE,
+  SIGNED_CRM_SESSION_COOKIE,
   signVerifiedSession,
   SUPABASE_CACHE_COOKIE,
   VERIFIED_SESSION_HEADER,
@@ -112,12 +113,22 @@ export async function middleware(request: NextRequest) {
               fullName: profile.full_name,
               role,
               branch: profile.branch || "Madurai Main (TN 58)",
+              mode: "supabase",
               tokenHash: updatedHash,
               exp: Date.now() + SB_CACHE_TTL_MS,
             };
             newCacheCookieValue = await signVerifiedSession(verifiedPayload);
           }
         }
+      }
+    }
+
+    if (!role) {
+      const signedCrmRaw = request.cookies.get(SIGNED_CRM_SESSION_COOKIE)?.value;
+      const signedCrm = await verifySignedSession(signedCrmRaw);
+      if (signedCrm) {
+        role = signedCrm.role;
+        verifiedPayload = { ...signedCrm, mode: signedCrm.mode || "preview" };
       }
     }
   } else {

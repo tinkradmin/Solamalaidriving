@@ -6,8 +6,16 @@ import {
   buildPreviewSessionCookieValue,
   PREVIEW_SESSION_COOKIE,
 } from "@/lib/auth/session";
-import { SUPABASE_CACHE_COOKIE } from "@/lib/auth/edge-token";
-import { authenticatePreviewUser, logAuthEvent } from "@/lib/data/store";
+import {
+  SIGNED_CRM_SESSION_COOKIE,
+  signVerifiedSession,
+  SUPABASE_CACHE_COOKIE,
+} from "@/lib/auth/edge-token";
+import {
+  authenticatePasswordVerifiedUser,
+  authenticatePreviewUser,
+  logAuthEvent,
+} from "@/lib/data/store";
 import { defaultHomeForRole } from "@/lib/auth/rbac";
 
 const loginSchema = z.object({
@@ -38,6 +46,43 @@ export async function POST(request: NextRequest) {
         password,
       });
       if (error || !data.user) {
+        const verifiedLocalUser = await authenticatePasswordVerifiedUser(
+          email,
+          password
+        );
+        if (verifiedLocalUser) {
+          await logAuthEvent(
+            verifiedLocalUser.fullName,
+            verifiedLocalUser.role,
+            "LOGIN",
+            `Verified CRM sign-in from ${verifiedLocalUser.email}`
+          );
+          const signedToken = await signVerifiedSession({
+            id: verifiedLocalUser.id,
+            email: verifiedLocalUser.email,
+            fullName: verifiedLocalUser.fullName,
+            role: verifiedLocalUser.role,
+            branch: verifiedLocalUser.branch,
+            mode: "preview",
+            exp: Date.now() + 1000 * 60 * 60 * 12,
+          });
+          const res = NextResponse.json({
+            user: verifiedLocalUser,
+            redirectTo: defaultHomeForRole(verifiedLocalUser.role),
+          });
+          const isHttps =
+            request.nextUrl.protocol === "https:" ||
+            request.headers.get("x-forwarded-proto") === "https";
+          res.cookies.delete(SUPABASE_CACHE_COOKIE);
+          res.cookies.set(SIGNED_CRM_SESSION_COOKIE, signedToken, {
+            httpOnly: true,
+            sameSite: "lax",
+            secure: isHttps,
+            path: "/",
+            maxAge: 60 * 60 * 12,
+          });
+          return res;
+        }
         return NextResponse.json(
           { error: error?.message || "Invalid email or password" },
           { status: 401 }

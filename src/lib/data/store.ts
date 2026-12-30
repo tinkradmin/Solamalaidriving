@@ -430,6 +430,29 @@ export async function authenticatePreviewUser(
   return sanitizeUserAccount(found);
 }
 
+/**
+ * Strict password-verified lookup safe for production deployments where
+ * Supabase Auth is enabled, but specific CRM accounts (e.g. manager login)
+ * are authenticated via salted scrypt passwordHash.
+ */
+export async function authenticatePasswordVerifiedUser(
+  email: string,
+  password: string
+): Promise<UserAccount | null> {
+  if (!password) return null;
+  const db = await readDb();
+  const normalized = email.trim().toLowerCase();
+  const found = db.users.find(
+    (u) =>
+      u.email.toLowerCase() === normalized &&
+      u.status === "active" &&
+      Boolean(u.passwordHash)
+  );
+  if (!found || !found.passwordHash) return null;
+  if (!verifyPasswordHash(password, found.passwordHash)) return null;
+  return sanitizeUserAccount(found);
+}
+
 export async function createEnquiryRecord(input: {
   prospectName: string;
   mobile: string;

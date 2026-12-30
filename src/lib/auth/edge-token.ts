@@ -1,6 +1,7 @@
 import { UserRole } from "@/types/crm";
 
 export const PREVIEW_SESSION_COOKIE = "solamalai_preview_session";
+export const SIGNED_CRM_SESSION_COOKIE = "solamalai_crm_session";
 export const VERIFIED_SESSION_HEADER = "x-solamalai-verified-session";
 export const SUPABASE_CACHE_COOKIE = "solamalai_sb_session_cache";
 
@@ -10,6 +11,7 @@ export interface VerifiedSessionPayload {
   fullName: string;
   role: UserRole;
   branch: string;
+  mode?: "supabase" | "preview";
   tokenHash?: string;
   exp: number;
 }
@@ -18,13 +20,12 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 function getSigningSecret(): string {
-  return (
+  const serverSecret =
     process.env.SESSION_SIGNING_SECRET ||
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    `${process.env.NEXT_PUBLIC_SUPABASE_URL || "local"}::${
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "preview"
-    }::solamalai-crm-v1`
-  );
+    process.env.CRON_SECRET ||
+    "solamalai-crm-internal-hmac-key-2026-tn58";
+  return `${serverSecret}::${process.env.NEXT_PUBLIC_SUPABASE_URL || "local"}`;
 }
 
 function toBase64Url(bytes: Uint8Array): string {

@@ -7,6 +7,7 @@ import { CrmAction, hasPermission } from "@/lib/auth/rbac";
 import {
   decodePreviewSessionPayload,
   PREVIEW_SESSION_COOKIE,
+  SIGNED_CRM_SESSION_COOKIE,
   VERIFIED_SESSION_HEADER,
   verifySignedSession,
 } from "@/lib/auth/edge-token";
@@ -51,7 +52,23 @@ export const getCurrentSession = cache(async (): Promise<SessionUser | null> => 
           fullName: verified.fullName,
           role: verified.role,
           branch: verified.branch,
-          mode: "supabase",
+          mode: verified.mode || "supabase",
+        };
+      }
+    }
+
+    const cookieStore = await cookies();
+    const signedCrmRaw = cookieStore.get(SIGNED_CRM_SESSION_COOKIE)?.value;
+    if (signedCrmRaw) {
+      const signedCrm = await verifySignedSession(signedCrmRaw);
+      if (signedCrm) {
+        return {
+          id: signedCrm.id,
+          email: signedCrm.email,
+          fullName: signedCrm.fullName,
+          role: signedCrm.role,
+          branch: signedCrm.branch,
+          mode: signedCrm.mode || "preview",
         };
       }
     }
