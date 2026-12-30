@@ -269,6 +269,13 @@ function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
     });
     dirty = true;
   }
+  if (!db.enquiriesClearedV1) {
+    db.enquiries = [];
+    db.followUps = [];
+    db.messageLogs = [];
+    db.enquiriesClearedV1 = true;
+    dirty = true;
+  }
   if (syncEnquiryFollowUpCycle(db, today)) {
     dirty = true;
   }
