@@ -129,13 +129,13 @@ export function LandingClient({ schoolSettings, courses }: LandingClientProps) {
           <div className="flex items-center gap-gutter-sm shrink-0">
             <a
               href="#enquiry"
-              className="hidden sm:inline-flex items-center gap-1.5 px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container transition-colors"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 w-[144px] h-10 px-gutter-md rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-lg whitespace-nowrap hover:bg-light-surface-container transition-colors"
             >
               Book Callback
             </a>
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container shadow-sm transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 w-[144px] h-10 px-gutter-md rounded border border-transparent bg-light-primary text-light-on-primary font-label text-label-lg whitespace-nowrap hover:bg-light-primary-container shadow-sm transition-colors"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 login
@@ -180,7 +180,7 @@ export function LandingClient({ schoolSettings, courses }: LandingClientProps) {
             <div className="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded bg-white text-[#0B2E59] font-label text-label-lg hover:bg-[#EAF0FA] shadow-md transition-colors"
+                className="inline-flex items-center justify-center gap-2 w-full sm:w-[232px] h-12 px-5 rounded border border-transparent bg-white text-[#0B2E59] font-label text-label-lg whitespace-nowrap hover:bg-[#EAF0FA] shadow-md transition-colors"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   login
@@ -189,7 +189,7 @@ export function LandingClient({ schoolSettings, courses }: LandingClientProps) {
               </Link>
               <a
                 href="#enquiry"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded border border-white/35 bg-white/10 text-white font-label text-label-lg hover:bg-white/20 transition-colors"
+                className="inline-flex items-center justify-center gap-2 w-full sm:w-[232px] h-12 px-5 rounded border border-white/35 bg-white/10 text-white font-label text-label-lg whitespace-nowrap hover:bg-white/20 transition-colors"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   call
