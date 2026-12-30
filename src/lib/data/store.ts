@@ -389,6 +389,12 @@ export async function logAuthEvent(
   });
 }
 
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
+
 function verifyPasswordHash(password: string, storedHash: string): boolean {
   const [salt, keyHex] = storedHash.split(":");
   if (!salt || !keyHex) return false;
@@ -404,8 +410,10 @@ function verifyPasswordHash(password: string, storedHash: string): boolean {
 
 export function sanitizeUserAccount(user: UserAccount): UserAccount {
   const { passwordHash, ...safe } = user;
-  void passwordHash;
-  return safe;
+  return {
+    ...safe,
+    hasPassword: Boolean(passwordHash),
+  };
 }
 
 export function sanitizeUserAccounts(users: UserAccount[]): UserAccount[] {
@@ -2026,6 +2034,11 @@ export async function updateSettingsData(input: {
     mobile?: string;
     role?: UserRole;
     status?: "active" | "inactive";
+    password?: string;
+  };
+  resetUserPassword?: {
+    id: string;
+    password: string;
   };
   deleteUserAccountId?: string;
   actorName: string;
@@ -2124,6 +2137,12 @@ export async function updateSettingsData(input: {
           if (input.userAccount.role) u.role = input.userAccount.role;
           if (input.userAccount.status) u.status = input.userAccount.status;
           if (input.userAccount.fullName) u.fullName = input.userAccount.fullName;
+          if (
+            typeof input.userAccount.password === "string" &&
+            input.userAccount.password.length >= 4
+          ) {
+            u.passwordHash = hashPassword(input.userAccount.password);
+          }
           addAudit(
             db,
             input.actorName,
@@ -2135,25 +2154,56 @@ export async function updateSettingsData(input: {
           );
         }
       } else if (input.userAccount.email && input.userAccount.fullName) {
-        const newUser: UserAccount = {
-          id: uid("usr"),
-          email: input.userAccount.email.trim().toLowerCase(),
-          fullName: input.userAccount.fullName.trim(),
-          mobile: normalizeMobile(input.userAccount.mobile || ""),
-          role: input.userAccount.role || "manager",
-          branch: db.schoolSettings.branchName,
-          status: "active",
-          lastLoginAt: "",
-        };
-        db.users.push(newUser);
+        const normalizedEmail = input.userAccount.email.trim().toLowerCase();
+        const existing = db.users.find(
+          (item) => item.email.toLowerCase() === normalizedEmail
+        );
+        if (!existing) {
+          const newUser: UserAccount = {
+            id: uid("usr"),
+            email: normalizedEmail,
+            fullName: input.userAccount.fullName.trim(),
+            mobile: normalizeMobile(input.userAccount.mobile || ""),
+            role: input.userAccount.role || "manager",
+            branch: db.schoolSettings.branchName,
+            status: "active",
+            passwordHash:
+              typeof input.userAccount.password === "string" &&
+              input.userAccount.password.length >= 4
+                ? hashPassword(input.userAccount.password)
+                : undefined,
+            lastLoginAt: "",
+          };
+          db.users.push(newUser);
+          addAudit(
+            db,
+            input.actorName,
+            input.actorRole,
+            "CREATE_USER_ACCOUNT",
+            "user",
+            newUser.id,
+            `Created CRM account ${newUser.email} (${newUser.role})`
+          );
+        }
+      }
+    }
+
+    if (
+      input.resetUserPassword?.id &&
+      typeof input.resetUserPassword.password === "string" &&
+      input.resetUserPassword.password.length >= 4
+    ) {
+      const target = db.users.find((item) => item.id === input.resetUserPassword!.id);
+      if (target) {
+        target.passwordHash = hashPassword(input.resetUserPassword.password);
         addAudit(
           db,
           input.actorName,
           input.actorRole,
-          "CREATE_USER_ACCOUNT",
+          "RESET_USER_PASSWORD",
           "user",
-          newUser.id,
-          `Created CRM account ${newUser.email} (${newUser.role})`
+          target.id,
+          `Reset password for CRM account ${target.email}`
         );
       }
     }

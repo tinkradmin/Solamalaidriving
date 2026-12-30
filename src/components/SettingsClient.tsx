@@ -20,6 +20,8 @@ interface SettingsClientProps {
   initialUsers: UserAccount[];
 }
 
+const USERS_PAGE_SIZE = 5;
+
 export function SettingsClient({
   user,
   today,
@@ -31,6 +33,7 @@ export function SettingsClient({
   const [settings, setSettings] = useState<SchoolSettings>(initialSettings);
   const [courses, setCourses] = useState<CoursePackage[]>(initialCourses);
   const [users, setUsers] = useState<UserAccount[]>(initialUsers);
+  const [usersPage, setUsersPage] = useState(1);
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -39,6 +42,15 @@ export function SettingsClient({
   const [newUserEmail, setNewUserEmail] = useState("");
   const [newUserMobile, setNewUserMobile] = useState("");
   const [newUserRole, setNewUserRole] = useState<UserRole>("manager");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+
+  // Reset password for existing user
+  const [resetTargetUser, setResetTargetUser] = useState<UserAccount | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(false);
+  const [savingReset, setSavingReset] = useState(false);
 
   // Edit fee package
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
@@ -117,21 +129,77 @@ export function SettingsClient({
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
-    await savePatch(
+    if (newUserPassword.length < 4) {
+      setErrorMsg("Password must be at least 4 characters.");
+      return;
+    }
+    const ok = await savePatch(
       {
         userAccount: {
           fullName: newUserName,
           email: newUserEmail,
           mobile: newUserMobile,
           role: newUserRole,
+          password: newUserPassword,
         },
       },
       `Account created for ${newUserName}.`
     );
-    setNewUserName("");
-    setNewUserEmail("");
-    setNewUserMobile("");
+    if (ok) {
+      setNewUserName("");
+      setNewUserEmail("");
+      setNewUserMobile("");
+      setNewUserPassword("");
+      setShowNewUserPassword(false);
+      setUsersPage(Math.max(1, Math.ceil((users.length + 1) / USERS_PAGE_SIZE)));
+    }
   }
+
+  function openResetPasswordModal(u: UserAccount) {
+    setResetTargetUser(u);
+    setResetPassword("");
+    setResetConfirmPassword("");
+    setShowResetPassword(false);
+    setToast(null);
+    setErrorMsg(null);
+  }
+
+  async function handleResetUserPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (!resetTargetUser) return;
+    if (resetPassword.length < 4) {
+      setErrorMsg("New password must be at least 4 characters.");
+      return;
+    }
+    if (resetPassword !== resetConfirmPassword) {
+      setErrorMsg("New password and confirm password do not match.");
+      return;
+    }
+    setSavingReset(true);
+    try {
+      const ok = await savePatch(
+        {
+          resetUserPassword: {
+            id: resetTargetUser.id,
+            password: resetPassword,
+          },
+        },
+        `Password updated for ${resetTargetUser.fullName} (${resetTargetUser.email}).`
+      );
+      if (ok) {
+        setResetTargetUser(null);
+        setResetPassword("");
+        setResetConfirmPassword("");
+      }
+    } finally {
+      setSavingReset(false);
+    }
+  }
+
+  const totalUserPages = Math.max(1, Math.ceil(users.length / USERS_PAGE_SIZE));
+  const safeUsersPage = Math.min(usersPage, totalUserPages);
+  const startUserIdx = (safeUsersPage - 1) * USERS_PAGE_SIZE;
+  const paginatedUsers = users.slice(startUserIdx, startUserIdx + USERS_PAGE_SIZE);
 
   return (
     <CrmShell
@@ -158,11 +226,16 @@ export function SettingsClient({
       {!isAdmin && (
         <div className="flex flex-col gap-gutter-lg">
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
-            <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant">
-              <h2 className="font-headline text-headline-sm text-light-on-surface">CRM user accounts</h2>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Admin holds full permissions; Manager holds operational permissions enforced at API and database layers.
-              </p>
+            <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div>
+                <h2 className="font-headline text-headline-sm text-light-on-surface">CRM user accounts</h2>
+                <p className="font-body text-body-sm text-light-on-surface-variant">
+                  Admin holds full permissions; Manager holds operational permissions enforced at API and database layers.
+                </p>
+              </div>
+              <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                {users.length} total {users.length === 1 ? "account" : "accounts"}
+              </span>
             </header>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
@@ -171,12 +244,13 @@ export function SettingsClient({
                     <th className="px-gutter-lg py-gutter-sm font-label text-label-md text-light-on-surface-variant">Staff member</th>
                     <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Email &amp; mobile</th>
                     <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Role</th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Password</th>
                     <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">Status</th>
                     <th className="px-gutter-lg py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant">
-                  {users.map((u) => (
+                  {paginatedUsers.map((u) => (
                     <tr key={u.id} className="hover:bg-light-surface-container-low">
                       <td className="px-gutter-lg py-gutter-md font-label text-label-lg text-light-on-surface">{u.fullName}</td>
                       <td className="px-gutter-md py-gutter-md">
@@ -198,6 +272,12 @@ export function SettingsClient({
                           <option value="admin">Admin</option>
                           <option value="manager">Manager</option>
                         </select>
+                      </td>
+                      <td className="px-gutter-md py-gutter-md">
+                        <StatusBadge
+                          label={u.hasPassword ? "Password set" : "Not set"}
+                          tone={u.hasPassword ? "success" : "neutral"}
+                        />
                       </td>
                       <td className="px-gutter-md py-gutter-md text-right">
                         <button
@@ -221,30 +301,154 @@ export function SettingsClient({
                         </button>
                       </td>
                       <td className="px-gutter-lg py-gutter-md text-right">
-                        <button
-                          type="button"
-                          disabled={u.id === user.id}
-                          onClick={() =>
-                            savePatch(
-                              { deleteUserAccountId: u.id },
-                              `Removed CRM account ${u.fullName}.`
-                            )
-                          }
-                          className="px-gutter-sm py-1 rounded border border-red-300 bg-red-50 text-red-800 font-label text-label-sm hover:bg-red-100 disabled:opacity-40"
-                        >
-                          {u.id === user.id ? "Current" : "Remove"}
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-gutter-xs">
+                          <button
+                            type="button"
+                            onClick={() => openResetPasswordModal(u)}
+                            className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-low text-light-primary font-label text-label-sm hover:bg-light-secondary-container/40 whitespace-nowrap"
+                          >
+                            Reset password
+                          </button>
+                          <button
+                            type="button"
+                            disabled={u.id === user.id}
+                            onClick={() =>
+                              savePatch(
+                                { deleteUserAccountId: u.id },
+                                `Removed CRM account ${u.fullName}.`
+                              )
+                            }
+                            className="px-gutter-sm py-1 rounded border border-red-300 bg-red-50 text-red-800 font-label text-label-sm hover:bg-red-100 disabled:opacity-40 whitespace-nowrap"
+                          >
+                            {u.id === user.id ? "Current" : "Remove"}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Footer */}
+            <footer className="px-gutter-lg py-gutter-sm border-t border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-gutter-sm">
+              <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                {users.length === 0
+                  ? "No accounts found"
+                  : `Showing ${startUserIdx + 1}–${Math.min(
+                      startUserIdx + USERS_PAGE_SIZE,
+                      users.length
+                    )} of ${users.length} accounts`}
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={safeUsersPage <= 1}
+                  onClick={() => setUsersPage((p) => Math.max(1, p - 1))}
+                  className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface hover:bg-light-surface-container disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                {Array.from({ length: totalUserPages }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    aria-current={pageNum === safeUsersPage ? "page" : undefined}
+                    onClick={() => setUsersPage(pageNum)}
+                    className={`min-w-[30px] px-2 py-1 rounded border font-label text-label-sm tabular-nums ${
+                      pageNum === safeUsersPage
+                        ? "border-light-primary bg-light-primary text-light-on-primary"
+                        : "border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface hover:bg-light-surface-container"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={safeUsersPage >= totalUserPages}
+                  onClick={() => setUsersPage((p) => Math.min(totalUserPages, p + 1))}
+                  className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface hover:bg-light-surface-container disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </footer>
           </section>
+
+          {resetTargetUser && (
+            <section className="bg-light-surface-container-lowest border border-light-primary rounded-md p-gutter-lg flex flex-col gap-gutter-md shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <div>
+                  <h3 className="font-headline text-headline-sm text-light-on-surface">
+                    Reset password for {resetTargetUser.fullName}
+                  </h3>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    {resetTargetUser.email} · {resetTargetUser.role}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setResetTargetUser(null)}
+                  className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-sm text-light-on-surface hover:bg-light-surface-container"
+                >
+                  Cancel
+                </button>
+              </div>
+              <form
+                onSubmit={handleResetUserPassword}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-end"
+              >
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-sm">New password</span>
+                  <div className="relative flex items-center">
+                    <input
+                      type={showResetPassword ? "text" : "password"}
+                      required
+                      minLength={4}
+                      value={resetPassword}
+                      onChange={(e) => setResetPassword(e.target.value)}
+                      placeholder="Min 4 characters"
+                      className="w-full rounded border border-light-outline-variant bg-light-surface-container-low pr-9 font-body text-body-sm"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Toggle reset password visibility"
+                      onClick={() => setShowResetPassword((prev) => !prev)}
+                      className="absolute right-2 text-light-on-surface-variant hover:text-light-on-surface"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        {showResetPassword ? "visibility_off" : "visibility"}
+                      </span>
+                    </button>
+                  </div>
+                </label>
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-sm">Confirm password</span>
+                  <input
+                    type={showResetPassword ? "text" : "password"}
+                    required
+                    minLength={4}
+                    value={resetConfirmPassword}
+                    onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={savingReset}
+                  className="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                >
+                  {savingReset ? "Updating..." : "Update password"}
+                </button>
+              </form>
+            </section>
+          )}
 
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
             <h3 className="font-headline text-headline-sm text-light-on-surface">Create staff CRM account</h3>
-            <form onSubmit={handleCreateUser} className="grid grid-cols-1 sm:grid-cols-5 gap-gutter-md items-end">
+            <form onSubmit={handleCreateUser} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-gutter-md items-end">
               <label className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-sm">Full name</span>
                 <input
@@ -284,6 +488,30 @@ export function SettingsClient({
                   <option value="manager">Manager</option>
                   <option value="admin">Admin</option>
                 </select>
+              </label>
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-sm">Password</span>
+                <div className="relative flex items-center">
+                  <input
+                    type={showNewUserPassword ? "text" : "password"}
+                    required
+                    minLength={4}
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    placeholder="Min 4 chars"
+                    className="w-full rounded border border-light-outline-variant bg-light-surface-container-low pr-9 font-body text-body-sm"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Toggle new account password visibility"
+                    onClick={() => setShowNewUserPassword((prev) => !prev)}
+                    className="absolute right-2 text-light-on-surface-variant hover:text-light-on-surface"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      {showNewUserPassword ? "visibility_off" : "visibility"}
+                    </span>
+                  </button>
+                </div>
               </label>
               <button
                 type="submit"

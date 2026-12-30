@@ -9,6 +9,7 @@ export interface UserAccount {
   branch: string;
   status: "active" | "inactive";
   passwordHash?: string;
+  hasPassword?: boolean;
   lastLoginAt: string;
 }
 

@@ -37,7 +37,9 @@ export async function PATCH(request: NextRequest) {
     const touchesAdminSettings = Boolean(
       body.schoolSettings || body.coursePackage || body.reminderTemplate
     );
-    const touchesAccounts = Boolean(body.userAccount || body.deleteUserAccountId);
+    const touchesAccounts = Boolean(
+      body.userAccount || body.deleteUserAccountId || body.resetUserPassword
+    );
 
     if (touchesAdminSettings && !canWriteSettings) {
       return NextResponse.json(
@@ -89,11 +91,55 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    if (body.userAccount && !body.userAccount.id) {
+      const email = String(body.userAccount.email || "").trim().toLowerCase();
+      const fullName = String(body.userAccount.fullName || "").trim();
+      const password = String(body.userAccount.password || "");
+      if (fullName.length < 2) {
+        return NextResponse.json({ error: "Full name is required." }, { status: 400 });
+      }
+      if (!email || !email.includes("@")) {
+        return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+      }
+      if (password.length < 4) {
+        return NextResponse.json(
+          { error: "Password must be at least 4 characters." },
+          { status: 400 }
+        );
+      }
+      const existingDb = await readDb();
+      if (existingDb.users.some((u) => u.email.toLowerCase() === email)) {
+        return NextResponse.json(
+          { error: "A CRM account with this email already exists." },
+          { status: 409 }
+        );
+      }
+    }
+
+    if (body.resetUserPassword) {
+      const targetId = String(body.resetUserPassword.id || "").trim();
+      const newPassword = String(body.resetUserPassword.password || "");
+      if (!targetId) {
+        return NextResponse.json({ error: "Select a valid CRM account." }, { status: 400 });
+      }
+      if (newPassword.length < 4) {
+        return NextResponse.json(
+          { error: "New password must be at least 4 characters." },
+          { status: 400 }
+        );
+      }
+      const existingDb = await readDb();
+      if (!existingDb.users.some((u) => u.id === targetId)) {
+        return NextResponse.json({ error: "CRM account not found." }, { status: 404 });
+      }
+    }
+
     const db = await updateSettingsData({
       schoolSettings: body.schoolSettings,
       coursePackage: body.coursePackage,
       reminderTemplate: body.reminderTemplate,
       userAccount: body.userAccount,
+      resetUserPassword: body.resetUserPassword,
       deleteUserAccountId: body.deleteUserAccountId,
       actorName: user.fullName,
       actorRole: user.role,
