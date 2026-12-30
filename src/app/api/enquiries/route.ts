@@ -144,6 +144,9 @@ export async function PATCH(request: NextRequest) {
     if (body.action === "complete_followup") {
       const res = await completeFollowUpRecord({
         followUpId: body.followUpId,
+        enquiryId: body.enquiryId,
+        followUpStage:
+          body.followUpStage !== undefined ? Number(body.followUpStage) : undefined,
         nextDueDate: body.nextDueDate,
         nextDueTime: body.nextDueTime,
         notes: body.notes,

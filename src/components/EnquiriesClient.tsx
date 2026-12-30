@@ -118,6 +118,9 @@ export function EnquiriesClient({
   const templateName = templates[0]?.name || "Enquiry Follow-up";
   const [actionToast, setActionToast] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [savingAdd, setSavingAdd] = useState(false);
+  const [busyFollowUpId, setBusyFollowUpId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   // Convert to admission modal
   const [convertOpen, setConvertOpen] = useState(false);
@@ -204,81 +207,108 @@ export function EnquiriesClient({
     return true;
   });
 
+  function mergeEnquiryFollowUps(updatedList: FollowUp[]) {
+    setFollowUps((prev) => {
+      const byId = new Map<string, FollowUp>(updatedList.map((f) => [f.id, f]));
+      const existingIds = new Set(prev.map((f) => f.id));
+      const merged = prev.map((f) => byId.get(f.id) || f);
+      const added = updatedList.filter((f) => !existingIds.has(f.id));
+      return [...added, ...merged];
+    });
+  }
+
   async function handleAddEnquiry(e: React.FormEvent) {
     e.preventDefault();
     setAddError(null);
     setAddWarning(null);
-    const res = await fetch("/api/enquiries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        prospectName: newName,
-        mobile: newMobile,
-        email: newEmail,
-        source: newSource,
-        address: newAddress,
-        inquiryFor:
-          newInquiryFor === "Others"
-            ? newInquiryForOther.trim()
-              ? `Others (${newInquiryForOther.trim()})`
-              : "Others"
-            : "Self",
-        courseInterest: newCourse,
-        inquiryType: newInquiryType,
-        enquiryDate: newEnquiryDate || undefined,
-        followUpDate: newFuDate || undefined,
-        notes: newNotes,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setAddError(data.error || "Failed to save enquiry");
-      return;
+    setActionError(null);
+    setActionToast(null);
+    setSavingAdd(true);
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prospectName: newName,
+          mobile: newMobile,
+          email: newEmail,
+          source: newSource,
+          address: newAddress,
+          inquiryFor:
+            newInquiryFor === "Others"
+              ? newInquiryForOther.trim()
+                ? `Others (${newInquiryForOther.trim()})`
+                : "Others"
+              : "Self",
+          courseInterest: newCourse,
+          inquiryType: newInquiryType,
+          enquiryDate: newEnquiryDate || undefined,
+          followUpDate: newFuDate || undefined,
+          notes: newNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAddError(data.error || "Failed to save enquiry");
+        return;
+      }
+      setEnquiries((prev) => [data.enquiry, ...prev]);
+      if (Array.isArray(data.followUps)) {
+        mergeEnquiryFollowUps(data.followUps);
+      }
+      setSelectedId(data.enquiry.id);
+      if (data.duplicateWarning) {
+        setAddWarning(
+          `Duplicate mobile warning: ${formatMobileDisplay(newMobile)} already has a previous enquiry.`
+        );
+      }
+      setActionToast(`Added enquiry for ${data.enquiry.prospectName}.`);
+      setNewName("");
+      setNewMobile("");
+      setNewEmail("");
+      setNewAddress("");
+      setNewInquiryFor("Self");
+      setNewInquiryForOther("");
+      setNewEnquiryDate(today);
+      setNewFuDate(addDaysIsoDate(today, 3));
+      setNewNotes("");
+      setShowAdd(false);
+    } catch {
+      setAddError("Network error while saving enquiry.");
+    } finally {
+      setSavingAdd(false);
     }
-    setEnquiries((prev) => [data.enquiry, ...prev]);
-    if (Array.isArray(data.followUps)) {
-      setFollowUps((prev) => [...data.followUps, ...prev]);
-    }
-    setSelectedId(data.enquiry.id);
-    if (data.duplicateWarning) {
-      setAddWarning(
-        `Duplicate mobile warning: ${formatMobileDisplay(newMobile)} already has a previous enquiry.`
-      );
-    }
-    setNewName("");
-    setNewMobile("");
-    setNewEmail("");
-    setNewAddress("");
-    setNewInquiryFor("Self");
-    setNewInquiryForOther("");
-    setNewEnquiryDate(today);
-    setNewFuDate(addDaysIsoDate(today, 3));
-    setNewNotes("");
-    setShowAdd(false);
   }
 
   async function handleStatusChange(status: EnquiryStatus) {
     if (!selected) return;
     setActionError(null);
-    const res = await fetch("/api/enquiries", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: selected.id, status }),
-    });
-    const data = await res.json();
-    if (res.ok) {
+    setActionToast(null);
+    setBusyAction("status");
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: selected.id, status }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Unable to update enquiry status");
+        return;
+      }
       setEnquiries((prev) =>
         prev.map((e) => (e.id === selected.id ? data.enquiry || { ...e, status } : e))
       );
       if (Array.isArray(data.enquiryFollowUps)) {
-        const byId = new Map<string, FollowUp>(
-          data.enquiryFollowUps.map((f: FollowUp) => [f.id, f])
-        );
-        setFollowUps((prev) => prev.map((f) => byId.get(f.id) || f));
+        mergeEnquiryFollowUps(data.enquiryFollowUps);
       } else if (Array.isArray(data.followUps)) {
         setFollowUps(data.followUps);
       }
       setActionToast(`Status updated to ${status}.`);
+    } catch {
+      setActionError("Network error while updating enquiry status.");
+    } finally {
+      setBusyAction(null);
     }
   }
 
@@ -287,110 +317,134 @@ export function EnquiriesClient({
     if (!selected) return;
     setActionToast(null);
     setActionError(null);
-    const res = await fetch("/api/enquiries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "schedule_followup",
-        enquiryId: selected.id,
-        dueDate: fuDate,
-        dueTime: fuTime,
-        templateName,
-        notes: fuNotes,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setActionError(data.error || "Could not schedule follow-up");
-      return;
+    setBusyAction("schedule");
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "schedule_followup",
+          enquiryId: selected.id,
+          dueDate: fuDate,
+          dueTime: fuTime,
+          templateName,
+          notes: fuNotes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Could not schedule follow-up");
+        return;
+      }
+      setFollowUps((prev) => [data.followUp, ...prev]);
+      setEnquiries((prev) =>
+        prev.map((enq) =>
+          enq.id === selected.id ? { ...enq, status: "Follow-up Due" } : enq
+        )
+      );
+      setFuNotes("");
+      setActionToast(`Follow-up scheduled for ${formatDateDisplay(fuDate)}.`);
+    } catch {
+      setActionError("Network error while scheduling follow-up.");
+    } finally {
+      setBusyAction(null);
     }
-    setFollowUps((prev) => [data.followUp, ...prev]);
-    setEnquiries((prev) =>
-      prev.map((enq) =>
-        enq.id === selected.id ? { ...enq, status: "Follow-up Due" } : enq
-      )
-    );
-    setFuNotes("");
-    setActionToast(`Follow-up scheduled for ${formatDateDisplay(fuDate)}.`);
   }
 
   async function handleDispatchReminder() {
     if (!selected) return;
     setActionToast(null);
     setActionError(null);
-    const res = await fetch("/api/enquiries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "dispatch_reminder",
-        enquiryId: selected.id,
-        recipient: selected.mobile,
-        recipientName: selected.prospectName,
-        courseInterest: selected.courseInterest,
-        channel,
-        templateName,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setActionError(data.error || "Reminder dispatch failed");
-      return;
+    setBusyAction("reminder");
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "dispatch_reminder",
+          enquiryId: selected.id,
+          recipient: selected.mobile,
+          recipientName: selected.prospectName,
+          courseInterest: selected.courseInterest,
+          channel,
+          templateName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Reminder dispatch failed");
+        return;
+      }
+      setMessageLogs((prev) => [data.messageLog, ...prev]);
+      setActionToast(
+        `Reminder logged (${channel.toUpperCase()}): ${data.messageLog.providerStatus.replace("_", " ")}.`
+      );
+    } catch {
+      setActionError("Network error while dispatching reminder.");
+    } finally {
+      setBusyAction(null);
     }
-    setMessageLogs((prev) => [data.messageLog, ...prev]);
-    setActionToast(
-      `Reminder logged (${channel.toUpperCase()}): ${data.messageLog.providerStatus.replace("_", " ")}.`
-    );
   }
 
-  async function handleCompleteFollowUp(fuId: string, customResponseNotes?: string) {
+  async function handleCompleteFollowUp(
+    fu: FollowUp,
+    customResponseNotes?: string
+  ) {
     setActionError(null);
-    const responseNotes = (customResponseNotes ?? stageNotes[fuId] ?? fuNotes ?? "").trim();
-    const res = await fetch("/api/enquiries", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "complete_followup",
-        followUpId: fuId,
-        responseNotes,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      if (Array.isArray(data.enquiryFollowUps)) {
-        const byId = new Map<string, FollowUp>(
-          data.enquiryFollowUps.map((f: FollowUp) => [f.id, f])
+    setActionToast(null);
+    setBusyFollowUpId(fu.id);
+    const responseNotes = (customResponseNotes ?? stageNotes[fu.id] ?? fuNotes ?? "").trim();
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "complete_followup",
+          followUpId: fu.id,
+          enquiryId: fu.enquiryId,
+          followUpStage: fu.followUpStage,
+          responseNotes,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (Array.isArray(data.enquiryFollowUps)) {
+          mergeEnquiryFollowUps(data.enquiryFollowUps);
+        } else if (Array.isArray(data.followUps)) {
+          setFollowUps(data.followUps);
+        } else {
+          setFollowUps((prev) =>
+            prev.map((f) =>
+              f.id === fu.id
+                ? {
+                    ...f,
+                    status: "Completed",
+                    responseNotes: responseNotes || f.responseNotes,
+                    notes: responseNotes || f.notes,
+                  }
+                : f
+            )
+          );
+        }
+        if (data.enquiry) {
+          setEnquiries((prev) =>
+            prev.map((e) => (e.id === data.enquiry.id ? data.enquiry : e))
+          );
+        }
+        setStageNotes((prev) => ({ ...prev, [fu.id]: "" }));
+        setFuNotes("");
+        setActionToast(
+          data.enquiry?.status === "Unconverted"
+            ? "Completed 4th follow-up — enquiry moved to Unconverted list."
+            : "Follow-up marked completed with response notes."
         );
-        setFollowUps((prev) => prev.map((f) => byId.get(f.id) || f));
-      } else if (Array.isArray(data.followUps)) {
-        setFollowUps(data.followUps);
       } else {
-        setFollowUps((prev) =>
-          prev.map((f) =>
-            f.id === fuId
-              ? {
-                  ...f,
-                  status: "Completed",
-                  responseNotes: responseNotes || f.responseNotes,
-                  notes: responseNotes || f.notes,
-                }
-              : f
-          )
-        );
+        setActionError(data.error || "Unable to complete follow-up");
       }
-      if (data.enquiry) {
-        setEnquiries((prev) =>
-          prev.map((e) => (e.id === data.enquiry.id ? data.enquiry : e))
-        );
-      }
-      setStageNotes((prev) => ({ ...prev, [fuId]: "" }));
-      setFuNotes("");
-      setActionToast(
-        data.enquiry?.status === "Unconverted"
-          ? "Completed 4th follow-up — enquiry moved to Unconverted list."
-          : "Follow-up marked completed with response notes."
-      );
-    } else {
-      setActionError(data.error || "Unable to complete follow-up");
+    } catch {
+      setActionError("Network error while completing follow-up.");
+    } finally {
+      setBusyFollowUpId(null);
     }
   }
 
@@ -398,48 +452,56 @@ export function EnquiriesClient({
     e.preventDefault();
     if (!selected) return;
     setActionError(null);
+    setActionToast(null);
     const matchedCourse =
       courses.find((c) => c.id === convCourseId) ||
       courses.find((c) => c.name === selected.courseInterest) ||
       courses[0];
 
-    const res = await fetch("/api/admissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        fullName: selected.prospectName,
-        mobile: selected.mobile,
-        email: convEmail || selected.email || "",
-        address: convAddress || selected.address || "Madurai",
-        courseId: matchedCourse.id,
-        discount: Number(convDiscount || 0),
-        initialPayment: Number(convPaid || 0),
-        paymentMode: convMode,
-        enquiryId: selected.id,
-        notes: selected.notes,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setActionError(data.error || "Unable to convert enquiry");
-      return;
+    setBusyAction("convert");
+    try {
+      const res = await fetch("/api/admissions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: selected.prospectName,
+          mobile: selected.mobile,
+          email: convEmail || selected.email || "",
+          address: convAddress || selected.address || "Madurai",
+          courseId: matchedCourse.id,
+          discount: Number(convDiscount || 0),
+          initialPayment: Number(convPaid || 0),
+          paymentMode: convMode,
+          enquiryId: selected.id,
+          notes: selected.notes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Unable to convert enquiry");
+        return;
+      }
+      setEnquiries((prev) =>
+        prev.map((enq) =>
+          enq.id === selected.id ? { ...enq, status: "Converted" } : enq
+        )
+      );
+      setFollowUps((prev) =>
+        prev.map((f) =>
+          f.enquiryId === selected.id && f.status !== "Completed"
+            ? { ...f, status: "Stopped" }
+            : f
+        )
+      );
+      setConvertOpen(false);
+      setActionToast(
+        `Converted ${selected.prospectName} to admission (Reg: ${formatMobileDisplay(data.student.registerNumber)}). Upcoming follow-ups stopped.`
+      );
+    } catch {
+      setActionError("Network error while converting admission.");
+    } finally {
+      setBusyAction(null);
     }
-    setEnquiries((prev) =>
-      prev.map((enq) =>
-        enq.id === selected.id ? { ...enq, status: "Converted" } : enq
-      )
-    );
-    setFollowUps((prev) =>
-      prev.map((f) =>
-        f.enquiryId === selected.id && f.status !== "Completed"
-          ? { ...f, status: "Stopped" }
-          : f
-      )
-    );
-    setConvertOpen(false);
-    setActionToast(
-      `Converted ${selected.prospectName} to admission (Reg: ${formatMobileDisplay(data.student.registerNumber)}). Upcoming follow-ups stopped.`
-    );
   }
 
   return (
@@ -598,6 +660,18 @@ export function EnquiriesClient({
         </div>
       )}
 
+      {actionError && (
+        <div role="alert" className="p-gutter-sm rounded bg-light-error-container text-light-on-error-container font-label text-label-md">
+          {actionError}
+        </div>
+      )}
+
+      {actionToast && (
+        <div role="status" className="p-gutter-sm rounded bg-success-container text-on-success-container font-label text-label-md">
+          {actionToast}
+        </div>
+      )}
+
       {/* Inline Add Enquiry Form */}
       {showAdd && (
         <section className="bg-light-surface-container-lowest border border-light-primary rounded-md p-gutter-lg flex flex-col gap-gutter-md">
@@ -749,9 +823,10 @@ export function EnquiriesClient({
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="w-full px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container whitespace-nowrap"
+                disabled={savingAdd}
+                className="w-full px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-60 whitespace-nowrap"
               >
-                Save enquiry
+                {savingAdd ? "Saving..." : "Save enquiry"}
               </button>
             </div>
           </form>
@@ -925,10 +1000,11 @@ export function EnquiriesClient({
                               />
                               <button
                                 type="button"
-                                onClick={() => handleCompleteFollowUp(fu.id)}
-                                className="w-full py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                                disabled={busyFollowUpId === fu.id}
+                                onClick={() => handleCompleteFollowUp(fu)}
+                                className="w-full py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60"
                               >
-                                Mark completed
+                                {busyFollowUpId === fu.id ? "Completing..." : "Mark completed"}
                               </button>
                             </div>
                           )}
@@ -1198,22 +1274,24 @@ export function EnquiriesClient({
                 <div className="grid grid-cols-2 gap-gutter-sm">
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low transition-colors duration-state-change"
+                    disabled={busyAction === "schedule"}
+                    className="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-lowest text-light-on-surface font-label text-label-md hover:bg-light-surface-container-low disabled:opacity-50 transition-colors duration-state-change"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">bookmark_add</span>
-                    <span>Save follow-up</span>
+                    <span>{busyAction === "schedule" ? "Saving..." : "Save follow-up"}</span>
                   </button>
                   <button
                     type="button"
+                    disabled={busyAction === "reminder"}
                     onClick={handleDispatchReminder}
-                    className="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-sm rounded border border-light-primary text-light-primary font-label text-label-md hover:bg-light-secondary-container/40 transition-colors duration-state-change"
+                    className="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-sm rounded border border-light-primary text-light-primary font-label text-label-md hover:bg-light-secondary-container/40 disabled:opacity-50 transition-colors duration-state-change"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">send</span>
-                    <span>Send reminder</span>
+                    <span>{busyAction === "reminder" ? "Sending..." : "Send reminder"}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={selected.status === "Converted" || selected.status === "Not Interested"}
+                    disabled={busyAction === "status" || selected.status === "Converted" || selected.status === "Not Interested"}
                     onClick={() => handleStatusChange("Not Interested")}
                     className="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-gutter-sm rounded border border-red-300 bg-red-50 text-red-800 font-label text-label-md hover:bg-red-100 disabled:opacity-50 transition-colors duration-state-change"
                   >
@@ -1338,9 +1416,12 @@ export function EnquiriesClient({
                 </div>
                 <button
                   type="submit"
-                  className="w-full py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
+                  disabled={busyAction === "convert"}
+                  className="w-full py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
                 >
-                  Confirm admission &amp; preserve enquiry history
+                  {busyAction === "convert"
+                    ? "Converting..."
+                    : "Confirm admission & preserve enquiry history"}
                 </button>
               </form>
             )}
@@ -1392,10 +1473,11 @@ export function EnquiriesClient({
                           />
                           <button
                             type="button"
-                            onClick={() => handleCompleteFollowUp(f.id)}
-                            className="shrink-0 px-gutter-xs py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"
+                            disabled={busyFollowUpId === f.id}
+                            onClick={() => handleCompleteFollowUp(f)}
+                            className="shrink-0 px-gutter-xs py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-60"
                           >
-                            Complete
+                            {busyFollowUpId === f.id ? "Saving..." : "Complete"}
                           </button>
                         </div>
                       )}

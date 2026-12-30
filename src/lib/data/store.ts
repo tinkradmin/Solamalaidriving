@@ -3,6 +3,11 @@ import path from "path";
 import crypto from "crypto";
 import { getDataDir, getDbFilePath, switchToTempDataDir } from "@/lib/data/paths";
 import {
+  isRemoteStoreEnabled,
+  loadRemoteDb,
+  saveRemoteDb,
+} from "@/lib/data/remote-store";
+import {
   AVENUES_MANAGER_ACCOUNT,
   CrmDatabase,
   createSeedDatabase,
@@ -143,7 +148,7 @@ export function syncEnquiryFollowUpCycle(db: CrmDatabase, today = todayIsoDate()
       if (!existingStage) {
         const dueDate = addDaysIsoDate(baseDate, def.offsetDays);
         const created: FollowUp = {
-          id: uid("fu"),
+          id: `fu-${enq.id}-s${def.stage}`,
           enquiryId: enq.id,
           prospectName: enq.prospectName,
           mobile: enq.mobile,
@@ -223,7 +228,10 @@ interface DbCacheState {
   db: CrmDatabase | null;
   mtimeMs: number;
   lastSyncedDate: string | null;
+  remoteLoadedAt: number;
 }
+
+const REMOTE_READ_CACHE_TTL_MS = 2500;
 
 const globalForDb = globalThis as typeof globalThis & {
   __solamalaiDbCache?: DbCacheState;
@@ -236,12 +244,47 @@ const dbCache: DbCacheState =
     db: null,
     mtimeMs: 0,
     lastSyncedDate: null,
+    remoteLoadedAt: 0,
   });
 
 let writeQueue: Promise<unknown> = globalForDb.__solamalaiWriteQueue ?? Promise.resolve();
 
+function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
+  let dirty = false;
+  const hasLegacyCatalog =
+    db.courses.length === 3 &&
+    db.courses.every((c) => c.id === "crs-lmv" || c.id === "crs-combo" || c.id === "crs-2w");
+  if (hasLegacyCatalog) {
+    db.courses = DEFAULT_COURSES.map((c) => ({ ...c }));
+    dirty = true;
+  }
+  const hasAvenuesManager = db.users.some(
+    (u) => u.email.toLowerCase() === AVENUES_MANAGER_ACCOUNT.email
+  );
+  const avenuesRemoved = db.auditLogs.some(
+    (a) =>
+      a.action === "DELETE_USER_ACCOUNT" &&
+      a.entityId === AVENUES_MANAGER_ACCOUNT.id
+  );
+  if (!hasAvenuesManager && !avenuesRemoved) {
+    db.users.push({
+      ...AVENUES_MANAGER_ACCOUNT,
+      lastLoginAt: new Date().toISOString(),
+    });
+    dirty = true;
+  }
+  if (syncEnquiryFollowUpCycle(db, today)) {
+    dirty = true;
+  }
+  return dirty;
+}
+
 async function persistDb(db: CrmDatabase, syncedDate: string): Promise<void> {
   const serialized = JSON.stringify(db);
+  if (isRemoteStoreEnabled()) {
+    await saveRemoteDb(db);
+    dbCache.remoteLoadedAt = Date.now();
+  }
   try {
     const dir = getDataDir();
     const file = getDbFilePath();
@@ -273,8 +316,40 @@ async function persistDb(db: CrmDatabase, syncedDate: string): Promise<void> {
   }
 }
 
-export async function readDb(): Promise<CrmDatabase> {
+export async function readDb(options?: { bypassRemoteCache?: boolean }): Promise<CrmDatabase> {
   const today = todayIsoDate();
+
+  if (isRemoteStoreEnabled()) {
+    const cacheFresh =
+      !options?.bypassRemoteCache &&
+      dbCache.db &&
+      Date.now() - dbCache.remoteLoadedAt < REMOTE_READ_CACHE_TTL_MS;
+    if (cacheFresh && dbCache.db) {
+      if (dbCache.lastSyncedDate !== today) {
+        const changed = syncEnquiryFollowUpCycle(dbCache.db, today);
+        if (changed) {
+          await persistDb(dbCache.db, today);
+        } else {
+          dbCache.lastSyncedDate = today;
+        }
+      }
+      return dbCache.db;
+    }
+
+    const remoteDb = await loadRemoteDb();
+    if (remoteDb) {
+      const dirty = normalizeLoadedDb(remoteDb, today);
+      dbCache.remoteLoadedAt = Date.now();
+      if (dirty) {
+        await persistDb(remoteDb, today);
+      } else {
+        dbCache.db = remoteDb;
+        dbCache.lastSyncedDate = today;
+      }
+      return remoteDb;
+    }
+  }
+
   try {
     const file = getDbFilePath();
     const stat = await fs.stat(file);
@@ -292,32 +367,7 @@ export async function readDb(): Promise<CrmDatabase> {
 
     const raw = await fs.readFile(file, "utf8");
     const db = JSON.parse(raw) as CrmDatabase;
-    let dirty = false;
-    const hasLegacyCatalog =
-      db.courses.length === 3 &&
-      db.courses.every((c) => c.id === "crs-lmv" || c.id === "crs-combo" || c.id === "crs-2w");
-    if (hasLegacyCatalog) {
-      db.courses = DEFAULT_COURSES.map((c) => ({ ...c }));
-      dirty = true;
-    }
-    const hasAvenuesManager = db.users.some(
-      (u) => u.email.toLowerCase() === AVENUES_MANAGER_ACCOUNT.email
-    );
-    const avenuesRemoved = db.auditLogs.some(
-      (a) =>
-        a.action === "DELETE_USER_ACCOUNT" &&
-        a.entityId === AVENUES_MANAGER_ACCOUNT.id
-    );
-    if (!hasAvenuesManager && !avenuesRemoved) {
-      db.users.push({
-        ...AVENUES_MANAGER_ACCOUNT,
-        lastLoginAt: new Date().toISOString(),
-      });
-      dirty = true;
-    }
-    if (syncEnquiryFollowUpCycle(db, today)) {
-      dirty = true;
-    }
+    const dirty = normalizeLoadedDb(db, today);
     if (dirty) {
       await persistDb(db, today);
     } else {
@@ -339,7 +389,7 @@ export async function readDb(): Promise<CrmDatabase> {
 
 async function mutateDb<T>(fn: (db: CrmDatabase) => T | Promise<T>): Promise<T> {
   const run = async () => {
-    const db = await readDb();
+    const db = await readDb({ bypassRemoteCache: true });
     const result = await fn(db);
     await persistDb(db, dbCache.lastSyncedDate || todayIsoDate());
     return result;
@@ -511,7 +561,7 @@ export async function createEnquiryRecord(input: {
     for (const def of FOLLOW_UP_STAGES) {
       const dueDate = addDaysIsoDate(enquiryDate, def.offsetDays);
       const stageFu: FollowUp = {
-        id: uid("fu"),
+        id: `fu-${enquiry.id}-s${def.stage}`,
         enquiryId: enquiry.id,
         prospectName: enquiry.prospectName,
         mobile: enquiry.mobile,
@@ -636,6 +686,8 @@ export async function createFollowUpRecord(input: {
 
 export async function completeFollowUpRecord(input: {
   followUpId: string;
+  enquiryId?: string;
+  followUpStage?: number;
   nextDueDate?: string;
   nextDueTime?: string;
   notes?: string;
@@ -650,7 +702,14 @@ export async function completeFollowUpRecord(input: {
   enquiryFollowUps?: FollowUp[];
 }> {
   return mutateDb((db) => {
-    const fu = db.followUps.find((f) => f.id === input.followUpId);
+    let fu = db.followUps.find((f) => f.id === input.followUpId);
+    if (!fu && input.enquiryId && input.followUpStage !== undefined) {
+      fu = db.followUps.find(
+        (f) =>
+          f.enquiryId === input.enquiryId &&
+          f.followUpStage === input.followUpStage
+      );
+    }
     if (!fu) return { completed: null };
     const response = (input.responseNotes ?? input.notes ?? "").trim();
     fu.status = "Completed";
