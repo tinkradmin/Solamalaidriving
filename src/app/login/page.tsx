@@ -4,18 +4,11 @@ import React, { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserRole } from "@/types/crm";
-
-const ROLE_DEFAULTS: Record<UserRole, string> = {
-  admin: "meenakshi@solamalaidrivingschool.in",
-  manager: "ramesh@solamalaidrivingschool.in",
-};
 
 export default function LoginPage() {
   const router = useRouter();
-  const [selectedRole, setSelectedRole] = useState<UserRole>("admin");
-  const [email, setEmail] = useState(ROLE_DEFAULTS.admin);
-  const [password, setPassword] = useState("solamalai123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [supabaseConfigured, setSupabaseConfigured] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
@@ -28,12 +21,6 @@ export default function LoginPage() {
       .then((d) => setSupabaseConfigured(Boolean(d.supabaseConfigured)))
       .catch(() => setSupabaseConfigured(false));
   }, []);
-
-  function switchRole(role: UserRole) {
-    setSelectedRole(role);
-    setEmail(ROLE_DEFAULTS[role]);
-    setError(null);
-  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -93,40 +80,13 @@ export default function LoginPage() {
                 Sign in to your account
               </h1>
               <p className="font-body text-body-md text-light-on-surface-variant">
-                Choose your role to continue.
+                Enter your email and password to continue.
               </p>
             </header>
 
-            {/* Role Toggle */}
-            <div
-              className="grid grid-cols-2 gap-gutter-xs rounded border border-light-outline-variant p-gutter-xs bg-light-surface-container-low"
-              role="tablist"
-              aria-label="Select account role"
-            >
-              {(["admin", "manager"] as const).map((role) => {
-                const active = selectedRole === role;
-                return (
-                  <button
-                    key={role}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => switchRole(role)}
-                    className={`py-gutter-xs rounded font-label text-label-md capitalize transition-colors duration-state-change ${
-                      active
-                        ? "bg-light-primary text-light-on-primary"
-                        : "text-light-on-surface-variant hover:bg-light-surface-container"
-                    }`}
-                  >
-                    {role}
-                  </button>
-                );
-              })}
-            </div>
-
             {supabaseConfigured === false && (
               <div className="p-gutter-sm rounded bg-warning-container/60 border border-warning-container text-on-warning-container font-body text-body-sm">
-                <strong>Local Preview Mode:</strong> Supabase env vars are not set yet. Use the prefilled {selectedRole} email with any 4+ character password to test full RBAC workflows.
+                <strong>Local Preview Mode:</strong> Supabase env vars are not set yet. Sign in with a preview staff email and any 4+ character password to test RBAC workflows.
               </div>
             )}
 
@@ -140,7 +100,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={ROLE_DEFAULTS[selectedRole]}
+                  placeholder="Enter your email address"
                   className="rounded border border-light-outline-variant bg-light-surface-container-low px-gutter-sm py-gutter-sm font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:border-light-primary focus:ring-light-primary"
                 />
               </label>
