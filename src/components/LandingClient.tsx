@@ -559,19 +559,10 @@ export function LandingClient({ schoolSettings, courses }: LandingClientProps) {
 
       {/* Footer */}
       <footer className="mt-auto border-t border-light-outline-variant bg-light-surface-container-lowest">
-        <div className="max-w-7xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div className="max-w-7xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md flex items-center justify-center text-center">
           <p className="font-body text-body-sm text-light-on-surface-variant">
-            © {new Date().getFullYear()} {schoolSettings.schoolName} · {schoolSettings.branchName}
+            © 2026 TINKR. All rights reserved.
           </p>
-          <Link
-            href="/login"
-            className="inline-flex items-center gap-1.5 font-label text-label-md text-light-primary hover:underline"
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              login
-            </span>
-            <span>Login</span>
-          </Link>
         </div>
       </footer>
     </div>
