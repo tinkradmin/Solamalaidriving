@@ -474,7 +474,7 @@ export async function authenticatePreviewUser(
   email: string,
   password?: string
 ): Promise<UserAccount | null> {
-  const db = await readDb();
+  const db = await readDb({ bypassRemoteCache: true });
   const normalized = email.trim().toLowerCase();
   const found = db.users.find(
     (u) => u.email.toLowerCase() === normalized && u.status === "active"
@@ -498,7 +498,7 @@ export async function authenticatePasswordVerifiedUser(
   password: string
 ): Promise<UserAccount | null> {
   if (!password) return null;
-  const db = await readDb();
+  const db = await readDb({ bypassRemoteCache: true });
   const normalized = email.trim().toLowerCase();
   const found = db.users.find(
     (u) =>

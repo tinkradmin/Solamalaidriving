@@ -2,6 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth/session";
 import { readDb, sanitizeUserAccounts } from "@/lib/data/store";
+import { isRemoteStoreEnabled } from "@/lib/data/remote-store";
 import { todayIsoDate } from "@/lib/format";
 import { SettingsClient } from "@/components/SettingsClient";
 
@@ -20,6 +21,7 @@ export default async function SettingsPage() {
       initialSettings={db.schoolSettings}
       initialCourses={isAdmin ? db.courses : []}
       initialUsers={isAdmin ? [] : sanitizeUserAccounts(db.users)}
+      remoteStorageMissing={Boolean(process.env.VERCEL && !isRemoteStoreEnabled())}
     />
   );
 }

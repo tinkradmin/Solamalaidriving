@@ -18,6 +18,7 @@ interface SettingsClientProps {
   initialSettings: SchoolSettings;
   initialCourses: CoursePackage[];
   initialUsers: UserAccount[];
+  remoteStorageMissing?: boolean;
 }
 
 const USERS_PAGE_SIZE = 5;
@@ -28,6 +29,7 @@ export function SettingsClient({
   initialSettings,
   initialCourses,
   initialUsers,
+  remoteStorageMissing = false,
 }: SettingsClientProps) {
   const isAdmin = user.role === "admin";
   const [settings, setSettings] = useState<SchoolSettings>(initialSettings);
@@ -225,6 +227,13 @@ export function SettingsClient({
       {/* CRM User Accounts (Manager only) */}
       {!isAdmin && (
         <div className="flex flex-col gap-gutter-lg">
+          {remoteStorageMissing && (
+            <div role="status" className="p-gutter-sm rounded border border-amber-300 bg-warning-container/70 text-on-warning-container font-body text-body-sm">
+              <strong>Vercel Persistence Notice:</strong>{" "}
+              <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> is not set in Vercel Environment Variables yet. Newly created logins and password resets are saved only in temporary per-instance memory until{" "}
+              <code className="font-mono">SUPABASE_SERVICE_ROLE_KEY</code> is added and redeployed.
+            </div>
+          )}
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
             <header className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
               <div>

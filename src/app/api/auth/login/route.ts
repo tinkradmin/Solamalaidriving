@@ -73,7 +73,13 @@ export async function POST(request: NextRequest) {
           const isHttps =
             request.nextUrl.protocol === "https:" ||
             request.headers.get("x-forwarded-proto") === "https";
+          for (const c of request.cookies.getAll()) {
+            if (c.name.startsWith("sb-")) {
+              res.cookies.delete(c.name);
+            }
+          }
           res.cookies.delete(SUPABASE_CACHE_COOKIE);
+          res.cookies.delete(PREVIEW_SESSION_COOKIE);
           res.cookies.set(SIGNED_CRM_SESSION_COOKIE, signedToken, {
             httpOnly: true,
             sameSite: "lax",
@@ -119,6 +125,8 @@ export async function POST(request: NextRequest) {
         redirectTo: defaultHomeForRole(role),
       });
       res.cookies.delete(SUPABASE_CACHE_COOKIE);
+      res.cookies.delete(SIGNED_CRM_SESSION_COOKIE);
+      res.cookies.delete(PREVIEW_SESSION_COOKIE);
       return res;
     }
 

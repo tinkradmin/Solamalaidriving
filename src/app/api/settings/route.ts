@@ -107,7 +107,7 @@ export async function PATCH(request: NextRequest) {
           { status: 400 }
         );
       }
-      const existingDb = await readDb();
+      const existingDb = await readDb({ bypassRemoteCache: true });
       if (existingDb.users.some((u) => u.email.toLowerCase() === email)) {
         return NextResponse.json(
           { error: "A CRM account with this email already exists." },
@@ -128,7 +128,7 @@ export async function PATCH(request: NextRequest) {
           { status: 400 }
         );
       }
-      const existingDb = await readDb();
+      const existingDb = await readDb({ bypassRemoteCache: true });
       if (!existingDb.users.some((u) => u.id === targetId)) {
         return NextResponse.json({ error: "CRM account not found." }, { status: 404 });
       }
