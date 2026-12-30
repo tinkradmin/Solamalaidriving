@@ -86,7 +86,8 @@ export function CrmShell({
     <>
       <div className="flex flex-col gap-gutter-lg p-gutter-md">
         <Link
-          href={user.role === "admin" ? "/dashboard" : "/manager"}
+          href="/"
+          prefetch={false}
           className="flex flex-col gap-1 px-gutter-sm py-gutter-xs"
         >
           <div className="w-full rounded-md bg-white border border-light-outline-variant shadow-sm px-2.5 py-2 flex items-center justify-center">

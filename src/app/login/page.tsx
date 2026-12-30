@@ -66,7 +66,10 @@ export default function LoginPage() {
       <main className="w-full max-w-md flex flex-col gap-gutter-lg">
         {/* Brand Logo */}
         <div className="flex flex-col items-center gap-gutter-xs text-center">
-          <div className="rounded-md bg-white border border-light-outline-variant px-5 py-3 shadow-sm">
+          <Link
+            href="/"
+            className="rounded-md bg-white border border-light-outline-variant px-5 py-3 shadow-sm hover:border-light-primary transition-colors"
+          >
             <Image
               src="/logo-sidebar.png"
               alt="Solamalai Driving School logo"
@@ -75,7 +78,7 @@ export default function LoginPage() {
               priority
               className="h-11 w-auto object-contain"
             />
-          </div>
+          </Link>
           <p className="font-body text-body-sm text-light-on-surface-variant mt-1">
             CRM &amp; Operations Portal
           </p>
