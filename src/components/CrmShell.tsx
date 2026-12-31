@@ -164,21 +164,12 @@ export function CrmShell({
             </p>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-gutter-xs">
-          <span
-            className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${
-              user.mode === "supabase"
-                ? "bg-success-container text-on-success-container"
-                : "bg-warning-container text-on-warning-container"
-            }`}
-          >
-            {user.mode === "supabase" ? "Supabase Live" : "Local Preview"}
-          </span>
+        <div className="flex items-center justify-end gap-gutter-xs">
           <button
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded text-light-on-surface-variant hover:bg-red-50 hover:text-red-700 font-label text-label-sm transition-colors duration-state-change"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-gutter-sm py-1.5 rounded-md border border-light-outline-variant bg-white text-light-on-surface-variant hover:bg-red-50 hover:border-red-200 hover:text-red-700 font-label text-label-sm transition-colors duration-state-change"
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
               logout
