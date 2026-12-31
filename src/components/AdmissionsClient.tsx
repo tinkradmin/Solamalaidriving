@@ -316,9 +316,21 @@ export function AdmissionsClient({
                 Click any student row to inspect profile, receipts, or record a payment
               </p>
             </div>
-            <span className="px-2.5 py-1 rounded-full bg-white border border-light-outline-variant font-label text-label-sm text-light-on-surface tabular-nums">
-              Showing {filteredStudents.length} students
-            </span>
+            <div className="flex flex-wrap items-center gap-gutter-xs">
+              <span className="px-2.5 py-1 rounded-full bg-white border border-light-outline-variant font-label text-label-sm text-light-on-surface tabular-nums">
+                Showing {filteredStudents.length} students
+              </span>
+              <a
+                href="/api/reports/excel?scope=student_tracker"
+                download
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#01677C] text-white hover:opacity-90 font-label text-label-sm transition-opacity whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  download
+                </span>
+                <span>Export Student Tracker</span>
+              </a>
+            </div>
           </div>
 
           <div className="overflow-x-auto">

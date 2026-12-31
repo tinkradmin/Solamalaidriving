@@ -37,6 +37,7 @@ interface ReportsClientProps {
 }
 
 type ReportScope =
+  | "student_tracker"
   | "all"
   | "admissions"
   | "classes"
@@ -306,6 +307,7 @@ export function ReportsClient({
               onChange={(e) => setScope(e.target.value as ReportScope)}
               className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md text-light-on-surface"
             >
+              <option value="student_tracker">Student Tracker (Student Register &amp; Field Guide)</option>
               <option value="all">Full CRM Report (All Sheets)</option>
               <option value="admissions">Admissions &amp; Fee Payments</option>
               <option value="classes">Classes &amp; Course Progress</option>

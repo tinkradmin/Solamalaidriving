@@ -14,7 +14,7 @@ export async function GET() {
   const auth = await requireApiPermission("dashboard:manager");
   if (!auth.ok) return auth.response;
 
-  const buffer = buildStudentTemplateWorkbook();
+  const buffer = await buildStudentTemplateWorkbook();
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,
     headers: {

@@ -6,9 +6,9 @@ import {
 } from "@/types/crm";
 import { isValidIndianMobile, normalizeMobile, todayIsoDate } from "@/lib/format";
 import {
-  STUDENT_EXCEL_COLUMNS,
   type StudentImportRowError,
 } from "@/lib/import/student-excel-schema";
+import { buildStudentTrackerWorkbookBuffer } from "@/lib/export/student-tracker-workbook";
 
 export type { StudentImportRowError };
 
@@ -207,7 +207,9 @@ export function parseStudentWorkbook(buffer: Buffer): {
 } {
   const workbook = XLSX.read(buffer, { type: "buffer" });
   const preferredSheetName =
-    workbook.SheetNames.find((n) => n.toLowerCase() === "students") ||
+    workbook.SheetNames.find(
+      (n) => n.toLowerCase() === "student register" || n.toLowerCase() === "students"
+    ) ||
     workbook.SheetNames.find((n) => !n.toLowerCase().includes("guide")) ||
     workbook.SheetNames[0];
 
@@ -219,14 +221,46 @@ export function parseStudentWorkbook(buffer: Buffer): {
   }
 
   const sheet = workbook.Sheets[preferredSheetName];
-  const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
     defval: "",
   });
 
-  if (rawRows.length === 0) {
+  if (matrix.length === 0) {
     return {
       rows: [],
       errors: [{ row: 2, reason: "The uploaded sheet contains no data rows." }],
+    };
+  }
+
+  // Auto-detect header row (row 1 for flat sheets, or row 7 for Driving School Student Tracker)
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(matrix.length, 20); i += 1) {
+    const normalizedCells = (matrix[i] || []).map((cell) =>
+      normalizeHeaderKey(cellToString(cell))
+    );
+    const hasName = normalizedCells.some((h) => FIELD_ALIASES.fullName.includes(h));
+    const hasMobile = normalizedCells.some((h) => FIELD_ALIASES.mobile.includes(h));
+    if (hasName && hasMobile) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const headerKeys = (matrix[headerRowIdx] || []).map((cell) =>
+    normalizeHeaderKey(cellToString(cell))
+  );
+  const dataMatrix = matrix.slice(headerRowIdx + 1);
+
+  if (dataMatrix.length === 0) {
+    return {
+      rows: [],
+      errors: [
+        {
+          row: headerRowIdx + 2,
+          reason: "The uploaded sheet contains no data rows below the header.",
+        },
+      ],
     };
   }
 
@@ -234,22 +268,25 @@ export function parseStudentWorkbook(buffer: Buffer): {
   const rows: ParsedStudentImportRow[] = [];
   const errors: StudentImportRowError[] = [];
 
-  rawRows.forEach((rawRow, idx) => {
-    const rowNumber = idx + 2; // Header is row 1
+  dataMatrix.forEach((rawCells, idx) => {
+    const rowNumber = headerRowIdx + 2 + idx;
     const normalizedMap = new Map<string, unknown>();
-    for (const [key, value] of Object.entries(rawRow)) {
-      normalizedMap.set(normalizeHeaderKey(key), value);
-    }
+    headerKeys.forEach((key, colIdx) => {
+      if (key) {
+        normalizedMap.set(key, rawCells?.[colIdx] ?? "");
+      }
+    });
 
     const fullName = cellToString(getRowField(normalizedMap, "fullName"));
     const mobileRaw = cellToString(getRowField(normalizedMap, "mobile"));
     const normalizedMob = normalizeMobile(mobileRaw);
 
-    // Ignore completely blank trailing rows
-    const anyValue = Array.from(normalizedMap.values()).some(
-      (v) => cellToString(v) !== ""
-    );
-    if (!anyValue) {
+    // Ignore blank rows (including pre-formatted template rows whose Balance Due formula evaluates to "" or 0)
+    const anyMeaningfulValue = Array.from(normalizedMap.entries()).some(([key, v]) => {
+      if (key === "balancedue") return false;
+      return cellToString(v) !== "";
+    });
+    if (!anyMeaningfulValue) {
       return;
     }
 
@@ -338,79 +375,59 @@ export function parseStudentWorkbook(buffer: Buffer): {
   return { rows, errors };
 }
 
-export function buildStudentTemplateWorkbook(): Buffer {
-  const wb = XLSX.utils.book_new();
-
-  const sampleRows = [
+export async function buildStudentTemplateWorkbook(): Promise<Buffer> {
+  return buildStudentTrackerWorkbookBuffer(
+    [
+      {
+        studentName: "Arjun Kumar",
+        mobile: "9876543210",
+        course: "Basic",
+        admissionDate: "2026-11-15",
+        address: "Anna Nagar, Madurai",
+        email: "arjun@example.com",
+        courseFee: 8500,
+        discount: 500,
+        amountPaid: 5000,
+        paymentMode: "UPI / GPay",
+        status: "Active",
+        theoryCompleted: 3,
+        simulatorCompleted: 4,
+        onroadCompleted: 6,
+        llrStatus: "LLR Issued",
+        llrNumber: "TN58-2026-00145",
+        llrExpiryDate: "2027-05-14",
+        dlStatus: "DL Test Scheduled",
+        dlScheduledDate: "2026-12-28",
+        dlNumber: "",
+        notes: "Batch morning 9 AM",
+      },
+      {
+        studentName: "Priya Dharshini",
+        mobile: "9842156789",
+        course: "Advanced",
+        admissionDate: "2026-10-05",
+        address: "KK Nagar, Madurai",
+        email: "priya.d@example.com",
+        courseFee: 10500,
+        discount: 0,
+        amountPaid: 10500,
+        paymentMode: "Card",
+        status: "Completed",
+        theoryCompleted: 3,
+        simulatorCompleted: 6,
+        onroadCompleted: 10,
+        llrStatus: "LLR Issued",
+        llrNumber: "TN58-2026-00092",
+        llrExpiryDate: "2027-04-04",
+        dlStatus: "DL Issued",
+        dlScheduledDate: "2026-11-20",
+        dlNumber: "TN58-2026-00712",
+        notes: "Evening 5 PM batch; passed first attempt",
+      },
+    ],
     {
-      "Student Name": "Arjun Kumar",
-      Mobile: "9876543210",
-      Course: "Basic",
-      "Admission Date": "2026-11-15",
-      Address: "Anna Nagar, Madurai",
-      Email: "arjun@example.com",
-      "Course Fee": 8500,
-      Discount: 500,
-      "Amount Paid": 5000,
-      "Payment Mode": "UPI / GPay",
-      Status: "Active",
-      "Theory Completed": 3,
-      "Simulator Completed": 4,
-      "On-Road Completed": 6,
-      "LLR Status": "LLR Issued",
-      "LLR Number": "TN58-2026-00145",
-      "LLR Expiring Date": "2027-05-14",
-      "DL Status": "DL Test Scheduled",
-      "DL Scheduled Date": "2026-12-28",
-      "DL Number": "",
-      Notes: "Morning 9 AM batch",
-    },
-    {
-      "Student Name": "Priya Dharshini",
-      Mobile: "9842156789",
-      Course: "Advanced",
-      "Admission Date": "2026-09-10",
-      Address: "KK Nagar, Madurai",
-      Email: "",
-      "Course Fee": 10500,
-      Discount: 0,
-      "Amount Paid": 10500,
-      "Payment Mode": "Cash",
-      Status: "Completed",
-      "Theory Completed": 3,
-      "Simulator Completed": 6,
-      "On-Road Completed": 10,
-      "LLR Status": "LLR Issued",
-      "LLR Number": "TN58-2026-00089",
-      "LLR Expiring Date": "2027-03-09",
-      "DL Status": "DL Issued",
-      "DL Scheduled Date": "2026-11-02",
-      "DL Number": "TN58-2026-00891",
-      Notes: "Course and DL completed",
-    },
-  ];
-
-  const studentsSheet = XLSX.utils.json_to_sheet(sampleRows);
-  const studentHeaders = Object.keys(sampleRows[0]);
-  studentsSheet["!cols"] = studentHeaders.map((h) => ({
-    wch: Math.max(h.length + 4, 18),
-  }));
-  XLSX.utils.book_append_sheet(wb, studentsSheet, "Students");
-
-  const guideRows = STUDENT_EXCEL_COLUMNS.map((col) => ({
-    "Column Header": col.header,
-    Requirement: col.required ? "Required" : "Optional",
-    "Example Value": col.example,
-    "Format & Accepted Values": col.description,
-  }));
-  const guideSheet = XLSX.utils.json_to_sheet(guideRows);
-  guideSheet["!cols"] = [
-    { wch: 24 },
-    { wch: 14 },
-    { wch: 24 },
-    { wch: 62 },
-  ];
-  XLSX.utils.book_append_sheet(wb, guideSheet, "Format Guide");
-
-  return XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+      title: "Driving School Student Tracker",
+      blankFormulaRows: 45,
+    }
+  );
 }

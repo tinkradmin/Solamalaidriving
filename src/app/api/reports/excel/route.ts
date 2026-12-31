@@ -1,25 +1,89 @@
 import { NextRequest, NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import { requireApiPermission } from "@/lib/auth/session";
 import { readDb } from "@/lib/data/store";
 import { todayIsoDate } from "@/lib/format";
+import {
+  addFieldGuideSheet,
+  addStudentRegisterSheet,
+  StudentTrackerExportRow,
+} from "@/lib/export/student-tracker-workbook";
 
-function appendSheet(
-  wb: XLSX.WorkBook,
+const TEAL_PRIMARY = "FF01677C";
+const TABLE_BORDER_COLOR = "FFCEE6EF";
+const ZEBRA_ALT_BG = "FFF5F9FC";
+const BODY_TEXT_COLOR = "FF161C1E";
+
+function appendStyledSheet(
+  wb: ExcelJS.Workbook,
   sheetName: string,
   rows: Array<Record<string, string | number>>
 ) {
-  const data = rows.length > 0 ? rows : [{ Info: "No records found in selected date range" }];
-  const ws = XLSX.utils.json_to_sheet(data);
+  const ws = wb.addWorksheet(sheetName.slice(0, 31), {
+    views: [{ state: "frozen", ySplit: 1 }],
+  });
+
+  const data =
+    rows.length > 0 ? rows : [{ Info: "No records found in selected date range" }];
   const keys = Object.keys(data[0] || {});
-  ws["!cols"] = keys.map((k) => {
+
+  keys.forEach((k, idx) => {
     const maxLen = Math.max(
       k.length,
       ...data.map((r) => String(r[k] ?? "").length)
     );
-    return { wch: Math.min(Math.max(maxLen + 3, 12), 42) };
+    ws.getColumn(idx + 1).width = Math.min(Math.max(maxLen + 4, 14), 44);
   });
-  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+
+  const headerRow = ws.getRow(1);
+  headerRow.height = 24;
+  keys.forEach((k, idx) => {
+    const cell = headerRow.getCell(idx + 1);
+    cell.value = k;
+    cell.font = {
+      name: "Roboto",
+      size: 10,
+      bold: true,
+      color: { argb: "FFFFFFFF" },
+    };
+    cell.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: TEAL_PRIMARY },
+    };
+    cell.border = {
+      top: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+      left: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+      bottom: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+      right: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+    };
+    cell.alignment = { vertical: "middle", horizontal: "left" };
+  });
+
+  data.forEach((record, rIdx) => {
+    const row = ws.getRow(rIdx + 2);
+    row.height = 20;
+    const isAlt = rIdx % 2 === 1;
+    keys.forEach((k, cIdx) => {
+      const cell = row.getCell(cIdx + 1);
+      cell.value = record[k] ?? "";
+      cell.font = { name: "Roboto", size: 10, color: { argb: BODY_TEXT_COLOR } };
+      if (isAlt) {
+        cell.fill = {
+          type: "pattern",
+          pattern: "solid",
+          fgColor: { argb: ZEBRA_ALT_BG },
+        };
+      }
+      cell.border = {
+        top: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+        left: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+        bottom: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+        right: { style: "thin", color: { argb: TABLE_BORDER_COLOR } },
+      };
+      cell.alignment = { vertical: "middle", horizontal: "left" };
+    });
+  });
 }
 
 function inDateRange(dateStr: string | undefined, from: string, to: string): boolean {
@@ -41,7 +105,9 @@ export async function GET(request: NextRequest) {
   const scope = request.nextUrl.searchParams.get("scope") || "all";
   const isAdmin = auth.user.role === "admin";
 
-  const wb = XLSX.utils.book_new();
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Solamalai Driving School CRM";
+  wb.created = new Date();
 
   const filteredEnquiries = db.enquiries.filter((e) =>
     inDateRange(e.enquiryDate, from, to)
@@ -65,6 +131,45 @@ export async function GET(request: NextRequest) {
     inDateRange(f.transactionDate, from, to)
   );
 
+  const studentTrackerRows: StudentTrackerExportRow[] = filteredAdmissions.map((adm) => {
+    const stu = db.students.find((s) => s.id === adm.studentId);
+    const prog = db.courseProgress.find((p) => p.studentId === adm.studentId);
+    const latestPayment =
+      db.feePayments.find((p) => p.admissionId === adm.id) ||
+      db.feePayments.find((p) => p.studentId === adm.studentId);
+    const status: StudentTrackerExportRow["status"] =
+      stu?.status ||
+      (adm.status === "Completed"
+        ? "Completed"
+        : adm.status === "Cancelled"
+        ? "Inactive"
+        : "Active");
+
+    return {
+      studentName: stu?.fullName || "",
+      mobile: stu?.mobile || stu?.registerNumber || "",
+      course: adm.courseName,
+      admissionDate: adm.admissionDate,
+      address: stu?.address || "",
+      email: stu?.email || "",
+      courseFee: adm.courseFee,
+      discount: adm.discount,
+      amountPaid: adm.amountPaid,
+      paymentMode: latestPayment?.paymentMode || (adm.amountPaid > 0 ? "Cash" : ""),
+      status,
+      theoryCompleted: prog?.theoryCompleted ?? 0,
+      simulatorCompleted: prog?.simulatorCompleted ?? 0,
+      onroadCompleted: prog?.onroadCompleted ?? 0,
+      llrStatus: prog?.llrStatus || "Not Applied",
+      llrNumber: prog?.llrNumber || "",
+      llrExpiryDate: prog?.llrExpiryDate || "",
+      dlStatus: prog?.dlStatus || "Not Eligible",
+      dlScheduledDate: prog?.dlScheduledDate || "",
+      dlNumber: prog?.dlNumber || "",
+      notes: adm.notes || stu?.notes || "",
+    };
+  });
+
   const totalFeeCollected = filteredPayments.reduce((s, p) => s + p.amount, 0);
   const totalFeePending = filteredAdmissions.reduce((s, a) => s + a.balance, 0);
   const totalVehicleKm = filteredVehicleLogs.reduce((s, l) => s + l.distanceKm, 0);
@@ -75,38 +180,45 @@ export async function GET(request: NextRequest) {
     .filter((i) => i.transactionType === "expense")
     .reduce((s, i) => s + i.amount, 0);
 
-  const summaryRows: Array<Record<string, string | number>> = [
-    { Metric: "School", Value: `${db.schoolSettings.schoolName} (${db.schoolSettings.branchName})` },
-    { Metric: "From Date", Value: from || "Beginning" },
-    { Metric: "End Date", Value: to || "All dates" },
-    { Metric: "Generated Date", Value: today },
-    { Metric: "Generated By", Value: `${auth.user.fullName} (${auth.user.role})` },
-    { Metric: "Admissions in Range", Value: filteredAdmissions.length },
-    { Metric: "Fee Payments Collected (INR)", Value: totalFeeCollected },
-    { Metric: "Pending Balance on Listed Admissions (INR)", Value: totalFeePending },
-    { Metric: "Classes Scheduled / Completed in Range", Value: filteredBookings.length },
-    { Metric: "Completed Classes in Range", Value: filteredBookings.filter((b) => b.status === "Completed").length },
-    { Metric: "Total Vehicles", Value: db.vehicles.length },
-    { Metric: "Vehicle Distance Logged in Range (km)", Value: totalVehicleKm },
-    { Metric: "Active Tutors", Value: db.staff.filter((s) => s.status === "Active").length },
-  ];
+  if (scope === "all") {
+    const summaryRows: Array<Record<string, string | number>> = [
+      { Metric: "School", Value: `${db.schoolSettings.schoolName} (${db.schoolSettings.branchName})` },
+      { Metric: "From Date", Value: from || "Beginning" },
+      { Metric: "End Date", Value: to || "All dates" },
+      { Metric: "Generated Date", Value: today },
+      { Metric: "Generated By", Value: `${auth.user.fullName} (${auth.user.role})` },
+      { Metric: "Admissions in Range", Value: filteredAdmissions.length },
+      { Metric: "Fee Payments Collected (INR)", Value: totalFeeCollected },
+      { Metric: "Pending Balance on Listed Admissions (INR)", Value: totalFeePending },
+      { Metric: "Classes Scheduled / Completed in Range", Value: filteredBookings.length },
+      { Metric: "Completed Classes in Range", Value: filteredBookings.filter((b) => b.status === "Completed").length },
+      { Metric: "Total Vehicles", Value: db.vehicles.length },
+      { Metric: "Vehicle Distance Logged in Range (km)", Value: totalVehicleKm },
+      { Metric: "Active Tutors", Value: db.staff.filter((s) => s.status === "Active").length },
+    ];
 
-  if (isAdmin) {
-    summaryRows.push(
-      { Metric: "Enquiries in Range", Value: filteredEnquiries.length },
-      { Metric: "Converted Enquiries in Range", Value: filteredEnquiries.filter((e) => e.status === "Converted").length },
-      { Metric: "Income in Range (INR)", Value: totalIncome },
-      { Metric: "Expenses in Range (INR)", Value: totalExpense },
-      { Metric: "Net Balance in Range (INR)", Value: totalIncome - totalExpense }
-    );
+    if (isAdmin) {
+      summaryRows.push(
+        { Metric: "Enquiries in Range", Value: filteredEnquiries.length },
+        { Metric: "Converted Enquiries in Range", Value: filteredEnquiries.filter((e) => e.status === "Converted").length },
+        { Metric: "Income in Range (INR)", Value: totalIncome },
+        { Metric: "Expenses in Range (INR)", Value: totalExpense },
+        { Metric: "Net Balance in Range (INR)", Value: totalIncome - totalExpense }
+      );
+    }
+
+    appendStyledSheet(wb, "Summary", summaryRows);
   }
 
-  if (scope === "all") {
-    appendSheet(wb, "Summary", summaryRows);
+  if (scope === "student_tracker" || scope === "all" || scope === "admissions") {
+    addStudentRegisterSheet(wb, studentTrackerRows, {
+      title: "Driving School Student Tracker",
+      blankFormulaRows: 25,
+    });
   }
 
   if (isAdmin && (scope === "all" || scope === "enquiries")) {
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Enquiries",
       filteredEnquiries.map((e) => ({
@@ -128,30 +240,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (scope === "all" || scope === "admissions") {
-    appendSheet(
-      wb,
-      "Admissions & Fees",
-      filteredAdmissions.map((adm) => {
-        const stu = db.students.find((s) => s.id === adm.studentId);
-        return {
-          "Register No": stu?.registerNumber || "",
-          "Student Name": stu?.fullName || "",
-          Mobile: stu?.mobile || "",
-          Email: stu?.email || "",
-          Address: stu?.address || "",
-          Course: adm.courseName,
-          "Admission Date": adm.admissionDate,
-          "Course Fee (INR)": adm.courseFee,
-          "Discount (INR)": adm.discount,
-          "Total Payable (INR)": adm.totalPayable,
-          "Amount Paid (INR)": adm.amountPaid,
-          "Balance Due (INR)": adm.balance,
-          Status: adm.status,
-        };
-      })
-    );
-
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Fee Payments",
       filteredPayments.map((p) => ({
@@ -169,7 +258,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (scope === "all" || scope === "classes") {
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Classes & Bookings",
       filteredBookings.map((b) => ({
@@ -186,7 +275,7 @@ export async function GET(request: NextRequest) {
       }))
     );
 
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Course Progress & LLR_DL",
       db.courseProgress.map((p) => ({
@@ -207,7 +296,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (scope === "all" || scope === "vehicles") {
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Vehicles",
       db.vehicles.map((v) => ({
@@ -222,7 +311,7 @@ export async function GET(request: NextRequest) {
       }))
     );
 
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Vehicle Running Logs",
       filteredVehicleLogs.map((l) => ({
@@ -240,7 +329,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (scope === "all" || scope === "tutors") {
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Tutors",
       db.staff
@@ -255,7 +344,7 @@ export async function GET(request: NextRequest) {
         }))
     );
 
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Tutor Attendance",
       filteredAttendance.map((a) => ({
@@ -270,7 +359,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (isAdmin && (scope === "all" || scope === "finance")) {
-    appendSheet(
+    appendStyledSheet(
       wb,
       "Income & Expenses",
       filteredFinance.map((f) => ({
@@ -286,9 +375,17 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  if (scope === "student_tracker" || scope === "all" || scope === "admissions") {
+    addFieldGuideSheet(wb);
+  }
+
+  const arrayBuffer = await wb.xlsx.writeBuffer();
+  const buffer = Buffer.from(arrayBuffer);
   const rangeTag = from || to ? `${from || "start"}_to_${to || "end"}` : today;
-  const filename = `Solamalai_CRM_Report_${rangeTag}.xlsx`;
+  const filename =
+    scope === "student_tracker"
+      ? `Driving_School_Student_Tracker_${rangeTag}.xlsx`
+      : `Solamalai_CRM_Report_${rangeTag}.xlsx`;
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,
