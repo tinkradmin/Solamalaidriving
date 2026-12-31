@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -92,6 +92,7 @@ export function EnquiriesClient({
   const [pipelineMode, setPipelineMode] = useState<"pending" | "all">("pending");
   const [stageNotes, setStageNotes] = useState<Record<string, string>>({});
   const [selectedId, setSelectedId] = useState<string>(initialEnquiries[0]?.id || "");
+  const [detailOpen, setDetailOpen] = useState(false);
 
   // New enquiry panel state
   const [showAdd, setShowAdd] = useState(false);
@@ -140,6 +141,26 @@ export function EnquiriesClient({
   const selectedLogs = selected
     ? messageLogs.filter((m) => m.enquiryId === selected.id)
     : [];
+
+  useEffect(() => {
+    if (!detailOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setDetailOpen(false);
+        setConvertOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailOpen]);
+
+  function openEnquiryPopup(id: string) {
+    setSelectedId(id);
+    setActionToast(null);
+    setActionError(null);
+    setConvertOpen(false);
+    setDetailOpen(true);
+  }
 
   function getActiveFollowUpForEnquiry(enqId: string): FollowUp | undefined {
     return followUps
@@ -967,11 +988,7 @@ export function EnquiriesClient({
                       return (
                         <div
                           key={fu.id}
-                          onClick={() => {
-                            setSelectedId(enq.id);
-                            setActionToast(null);
-                            setActionError(null);
-                          }}
+                          onClick={() => openEnquiryPopup(enq.id)}
                           className={`rounded border p-gutter-sm flex flex-col gap-gutter-xs cursor-pointer transition-all ${
                             colors.card
                           } ${isSelected ? "ring-2 ring-light-primary" : ""}`}
@@ -1032,16 +1049,15 @@ export function EnquiriesClient({
         </section>
       )}
 
-      {/* Master-Detail Pipeline */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-        <section className="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden">
+      {/* Enquiry Register Table */}
+      <section className="w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden">
           <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-low/50 flex items-center justify-between gap-gutter-sm">
             <div>
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 {filter === "unconverted" ? "Unconverted enquiry list" : "Enquiry register"}
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Click a row to update follow-ups, close enquiry, or convert to admission
+                Click a row to open the popup window to update follow-ups, close enquiry, or convert to admission
               </p>
             </div>
             <span className="px-2.5 py-1 rounded-full bg-white border border-light-outline-variant font-label text-label-sm text-light-on-surface tabular-nums">
@@ -1056,22 +1072,19 @@ export function EnquiriesClient({
                   <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Course &amp; source</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Enquired / Stage</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Status</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant">
                 {filtered.map((enq) => {
-                  const active = selected?.id === enq.id;
+                  const active = detailOpen && selected?.id === enq.id;
                   const visualFuStatus = getEnquiryVisualFollowUpStatus(enq);
                   const colors = getFollowUpColorClasses(visualFuStatus);
                   const activeStage = getActiveFollowUpForEnquiry(enq.id);
                   return (
                     <tr
                       key={enq.id}
-                      onClick={() => {
-                        setSelectedId(enq.id);
-                        setActionToast(null);
-                        setActionError(null);
-                      }}
+                      onClick={() => openEnquiryPopup(enq.id)}
                       className={`cursor-pointer transition-colors duration-state-change ${
                         active
                           ? "bg-light-secondary-container/50 border-l-4 border-l-light-primary"
@@ -1144,12 +1157,27 @@ export function EnquiriesClient({
                           }
                         />
                       </td>
+                      <td className="px-gutter-md py-gutter-sm text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEnquiryPopup(enq.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-variant bg-white text-light-primary font-label text-label-sm hover:bg-light-secondary-container/40 transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            edit_square
+                          </span>
+                          <span>Update</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="px-gutter-lg py-gutter-xl text-center font-body text-body-md text-light-on-surface-variant">
+                    <td colSpan={5} className="px-gutter-lg py-gutter-xl text-center font-body text-body-md text-light-on-surface-variant">
                       No enquiries match the selected filter or search.
                     </td>
                   </tr>
@@ -1157,13 +1185,26 @@ export function EnquiriesClient({
               </tbody>
             </table>
           </div>
-        </section>
+      </section>
 
-        {/* Right Detail Panel */}
-        {selected && (
-          <section className="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden flex flex-col">
+      {/* Enquiry Update Popup Modal */}
+      {detailOpen && selected && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
+          onClick={() => {
+            setDetailOpen(false);
+            setConvertOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Update enquiry for ${selected.prospectName}`}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+          >
             {/* Prospect Profile Header */}
-            <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex flex-col gap-gutter-sm">
+            <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex flex-col gap-gutter-sm shrink-0">
               <div className="flex items-start justify-between gap-gutter-sm">
                 <div className="flex items-center gap-gutter-sm min-w-0">
                   <span className="w-11 h-11 rounded-full bg-white/15 border border-white/25 text-white font-headline text-label-lg flex items-center justify-center shrink-0">
@@ -1193,20 +1234,35 @@ export function EnquiriesClient({
                     </p>
                   </div>
                 </div>
-                <select
-                  aria-label="Enquiry status"
-                  value={selected.status}
-                  onChange={(e) => handleStatusChange(e.target.value as EnquiryStatus)}
-                  className="rounded border border-white/25 bg-white text-light-on-surface font-label text-label-sm py-1.5 shadow-sm shrink-0"
-                >
-                  <option value="New">New</option>
-                  <option value="Contacted">Contacted</option>
-                  <option value="Follow-up Due">Follow-up Due</option>
-                  <option value="Interested">Interested</option>
-                  <option value="Converted">Converted</option>
-                  <option value="Not Interested">Not Interested</option>
-                  <option value="Unconverted">Unconverted</option>
-                </select>
+                <div className="flex items-center gap-gutter-xs shrink-0">
+                  <select
+                    aria-label="Enquiry status"
+                    value={selected.status}
+                    onChange={(e) => handleStatusChange(e.target.value as EnquiryStatus)}
+                    className="rounded border border-white/25 bg-white text-light-on-surface font-label text-label-sm py-1.5 shadow-sm shrink-0"
+                  >
+                    <option value="New">New</option>
+                    <option value="Contacted">Contacted</option>
+                    <option value="Follow-up Due">Follow-up Due</option>
+                    <option value="Interested">Interested</option>
+                    <option value="Converted">Converted</option>
+                    <option value="Not Interested">Not Interested</option>
+                    <option value="Unconverted">Unconverted</option>
+                  </select>
+                  <button
+                    type="button"
+                    aria-label="Close enquiry popup"
+                    onClick={() => {
+                      setDetailOpen(false);
+                      setConvertOpen(false);
+                    }}
+                    className="inline-flex items-center justify-center w-9 h-9 rounded-md bg-white/15 hover:bg-white/25 text-white transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {(selected.email || selected.address || selected.inquiryFor || selected.source) && (
@@ -1239,7 +1295,7 @@ export function EnquiriesClient({
               )}
             </header>
 
-            <div className="p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="p-gutter-lg overflow-y-auto flex-1 flex flex-col gap-gutter-md">
               {selected.notes && (
                 <div className="flex items-start gap-gutter-xs rounded-md border border-light-outline-variant bg-light-surface-container-low p-gutter-sm">
                   <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant mt-0.5" aria-hidden="true">
@@ -1521,8 +1577,8 @@ export function EnquiriesClient({
             </div>
             </div>
           </section>
-        )}
-      </div>
+        </div>
+      )}
     </CrmShell>
   );
 }
