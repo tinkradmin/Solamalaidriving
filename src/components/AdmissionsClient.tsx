@@ -496,7 +496,7 @@ export function AdmissionsClient({
       {/* Student 360 Profile & Fee Receipt Popup Modal */}
       {detailOpen && selectedStudent && selectedAdmission && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
+          className="animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
           onClick={() => {
             setDetailOpen(false);
             setEditOpen(false);
@@ -508,7 +508,7 @@ export function AdmissionsClient({
             aria-modal="true"
             aria-label={`Student details for ${selectedStudent.fullName}`}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+            className="animate-modal-pop w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
           >
             <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-start justify-between gap-gutter-sm shrink-0">
               <div className="flex items-center gap-gutter-sm min-w-0">

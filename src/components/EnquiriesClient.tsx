@@ -1191,7 +1191,7 @@ export function EnquiriesClient({
       {/* Enquiry Update Popup Modal */}
       {detailOpen && selected && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
+          className="animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
           onClick={() => {
             setDetailOpen(false);
             setConvertOpen(false);
@@ -1202,7 +1202,7 @@ export function EnquiriesClient({
             aria-modal="true"
             aria-label={`Update enquiry for ${selected.prospectName}`}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+            className="animate-modal-pop w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
           >
             {/* Prospect Profile Header */}
             <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex flex-col gap-gutter-sm shrink-0">
