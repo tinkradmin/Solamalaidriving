@@ -107,6 +107,20 @@ export function AdmissionsClient({
   const [deletingStudent, setDeletingStudent] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteToast, setDeleteToast] = useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+
+  useEffect(() => {
+    if (!detailOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setDetailOpen(false);
+        setEditOpen(false);
+        setDeleteConfirmOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [detailOpen]);
 
   function selectStudent(stu: Student) {
     setSelectedStudentId(stu.id);
@@ -120,6 +134,7 @@ export function AdmissionsClient({
     setDeleteConfirmOpen(false);
     setDeleteError(null);
     setDeleteToast(null);
+    setDetailOpen(true);
   }
 
   function openEditStudent(stu: Student) {
@@ -157,6 +172,7 @@ export function AdmissionsClient({
       setSelectedStudentId(nextStudents[0]?.id || "");
       setDeleteConfirmOpen(false);
       setEditOpen(false);
+      setDetailOpen(false);
       setDeleteToast(`Deleted student ${targetName}.`);
     } catch {
       setDeleteError("Network error while deleting student.");
@@ -343,7 +359,7 @@ export function AdmissionsClient({
         </button>
       </section>
 
-      {/* Master-Detail Workspace */}
+      {/* Student Register Table */}
       {deleteToast && (
         <p
           role="status"
@@ -352,15 +368,14 @@ export function AdmissionsClient({
           {deleteToast}
         </p>
       )}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-        <section className="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden">
+      <section className="w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden">
           <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-low/50 flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
               <h2 className="font-headline text-headline-sm text-light-on-surface">
                 Student register &amp; fee ledger
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Click any student row to inspect profile, receipts, or record a payment
+                Click any student row to open details, edit/delete, or record a fee payment
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-gutter-xs">
@@ -389,12 +404,13 @@ export function AdmissionsClient({
                   <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Paid / Total</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Balance</th>
                   <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Status</th>
+                  <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant">
                 {filteredStudents.map((stu) => {
                   const adm = admissions.find((a) => a.studentId === stu.id);
-                  const active = selectedStudent?.id === stu.id;
+                  const active = detailOpen && selectedStudent?.id === stu.id;
                   const balance = adm?.balance ?? 0;
                   return (
                     <tr
@@ -444,18 +460,57 @@ export function AdmissionsClient({
                           tone={balance > 0 ? "warning" : "success"}
                         />
                       </td>
+                      <td className="px-gutter-md py-gutter-sm text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectStudent(stu);
+                          }}
+                          className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-variant bg-white text-light-primary font-label text-label-sm hover:bg-light-secondary-container/40 transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                          <span>Details</span>
+                        </button>
+                      </td>
                     </tr>
                   );
                 })}
+                {filteredStudents.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="px-gutter-lg py-gutter-xl text-center font-body text-body-md text-light-on-surface-variant"
+                    >
+                      No students match the selected filter or search.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-        </section>
+      </section>
 
-        {/* Right 5 Cols: Student 360 Profile & Fee Receipt */}
-        {selectedStudent && selectedAdmission && (
-          <section className="lg:col-span-5 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden flex flex-col">
-            <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-start justify-between gap-gutter-sm">
+      {/* Student 360 Profile & Fee Receipt Popup Modal */}
+      {detailOpen && selectedStudent && selectedAdmission && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
+          onClick={() => {
+            setDetailOpen(false);
+            setEditOpen(false);
+            setDeleteConfirmOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Student details for ${selectedStudent.fullName}`}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+          >
+            <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-start justify-between gap-gutter-sm shrink-0">
               <div className="flex items-center gap-gutter-sm min-w-0">
                 <span className="w-11 h-11 rounded-full bg-white/15 border border-white/25 text-white font-headline text-label-lg flex items-center justify-center shrink-0">
                   {getInitials(selectedStudent.fullName)}
@@ -505,9 +560,23 @@ export function AdmissionsClient({
                   }
                   tone={selectedAdmission.balance === 0 ? "success" : "warning"}
                 />
+                <button
+                  type="button"
+                  aria-label="Close student details popup"
+                  onClick={() => {
+                    setDetailOpen(false);
+                    setEditOpen(false);
+                    setDeleteConfirmOpen(false);
+                  }}
+                  className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-white/15 hover:bg-white/25 text-white transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
               </div>
             </header>
-            <div className="p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="p-gutter-lg overflow-y-auto flex-1 flex flex-col gap-gutter-md">
 
             {deleteConfirmOpen && (
               <div className="border border-red-300 rounded p-gutter-md bg-red-50/80 flex flex-col gap-gutter-sm">
@@ -768,8 +837,8 @@ export function AdmissionsClient({
             </div>
             </div>
           </section>
-        )}
-      </div>
+        </div>
+      )}
     </CrmShell>
   );
 }
