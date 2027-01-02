@@ -193,13 +193,17 @@ export function ClassesClient({
     }
   }
 
-  function openScheduleModal(prefillSlot?: string) {
+  function openScheduleModal(prefillSlot?: string, targetDate?: string) {
     setBookError(null);
+    const effectiveDate = targetDate || bookingDate;
+    if (targetDate) {
+      setBookingDate(targetDate);
+    }
     if (prefillSlot) {
       setTimeSlot(prefillSlot);
       syncAvailableSelection(
         studentId,
-        bookingDate,
+        effectiveDate,
         prefillSlot,
         tutorStaffId,
         classType
@@ -438,13 +442,43 @@ export function ClassesClient({
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
               {user.role === "admin"
-                ? "Click any time slot to schedule a class immediately"
-                : "Live hourly session occupancy for selected date"}
+                ? "Choose a date and click any time slot to schedule a class immediately"
+                : "Choose a date to inspect live hourly session occupancy"}
             </p>
           </div>
-          <span className="px-2.5 py-0.5 rounded-full bg-light-surface-container font-label text-label-sm text-light-on-surface-variant tabular-nums">
-            {TIME_SLOTS.length} hourly slots · 08:00 AM – 06:00 PM
-          </span>
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="font-label text-label-sm text-light-on-surface-variant">
+                Date
+              </span>
+              <input
+                type="date"
+                aria-label="Choose hourly slot overview date"
+                value={dateFilter || today}
+                onChange={(e) => {
+                  const val = e.target.value || today;
+                  setDateFilter(val);
+                  setBookingDate(val);
+                }}
+                className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm py-1 px-2 text-light-on-surface"
+              />
+            </label>
+            {(dateFilter || today) !== today && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDateFilter(today);
+                  setBookingDate(today);
+                }}
+                className="px-2.5 py-1 rounded border border-light-outline-variant font-label text-label-sm text-light-primary hover:bg-light-surface-container transition-colors"
+              >
+                Today
+              </button>
+            )}
+            <span className="px-2.5 py-1 rounded-full bg-light-surface-container font-label text-label-sm text-light-on-surface-variant tabular-nums">
+              {TIME_SLOTS.length} hourly slots · 08:00 AM – 06:00 PM
+            </span>
+          </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-gutter-xs">
           {TIME_SLOTS.map((slot) => {
@@ -463,8 +497,7 @@ export function ClassesClient({
                 type="button"
                 onClick={() => {
                   if (user.role === "admin") {
-                    setBookingDate(targetDate);
-                    openScheduleModal(slot);
+                    openScheduleModal(slot, targetDate);
                   } else {
                     setViewScope("specific");
                     setDateFilter(targetDate);
