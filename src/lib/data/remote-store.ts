@@ -111,3 +111,57 @@ export async function saveRemoteDb(db: CrmDatabase): Promise<boolean> {
     return false;
   }
 }
+
+export async function uploadRemoteMedia(
+  relPath: string,
+  body: Buffer,
+  contentType: string
+): Promise<boolean> {
+  const client = getRemoteClient();
+  if (!client) return false;
+  try {
+    const objectKey = `uploads/${relPath.replace(/^\/+/, "")}`;
+    const uploadOnce = () =>
+      client.storage.from(STATE_BUCKET).upload(objectKey, body, {
+        contentType: contentType || "application/octet-stream",
+        upsert: true,
+        cacheControl: "3600",
+      });
+    let { error } = await uploadOnce();
+    if (error) {
+      const ok = await ensureStateBucket(client);
+      if (ok) {
+        ({ error } = await uploadOnce());
+      }
+    }
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadRemoteMedia(
+  relPath: string
+): Promise<Buffer | null> {
+  if (!isRemoteStoreEnabled()) return null;
+  try {
+    const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!.trim().replace(/\/+$/, "");
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+    const objectKey = `uploads/${relPath.replace(/^\/+/, "")}`;
+    const res = await fetch(
+      `${baseUrl}/storage/v1/object/${STATE_BUCKET}/${objectKey}`,
+      {
+        headers: {
+          Authorization: `Bearer ${serviceKey}`,
+          apikey: serviceKey,
+        },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return null;
+    const arr = await res.arrayBuffer();
+    return Buffer.from(arr);
+  } catch {
+    return null;
+  }
+}

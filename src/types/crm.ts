@@ -111,6 +111,7 @@ export interface Student {
   admissionDate: string;
   status: "Active" | "Completed" | "Inactive";
   enquiryId?: string;
+  photoUrl?: string;
   notes: string;
 }
 

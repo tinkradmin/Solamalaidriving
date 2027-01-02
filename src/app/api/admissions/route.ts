@@ -108,6 +108,15 @@ export async function PATCH(request: NextRequest) {
         .optional()
         .or(z.literal("")),
       status: z.enum(["Active", "Completed", "Inactive"]).optional(),
+      photo: z
+        .object({
+          fileName: z.string().min(1),
+          fileType: z.string().optional(),
+          base64Content: z.string().min(1),
+        })
+        .optional()
+        .nullable(),
+      removePhoto: z.boolean().optional(),
     });
     const parsed = editSchema.safeParse(body);
     if (!parsed.success) {
@@ -119,12 +128,15 @@ export async function PATCH(request: NextRequest) {
 
     const res = await updateStudentDetailsRecord({
       ...parsed.data,
+      photo: parsed.data.photo ?? undefined,
       actorName: auth.user.fullName,
       actorRole: auth.user.role,
     });
     if (!res.ok) {
       return NextResponse.json({ error: res.error }, { status: 409 });
     }
+
+    revalidatePath("/admissions");
 
     return NextResponse.json({ student: res.student });
   } catch {

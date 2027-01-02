@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
+import { CameraPhotoPicker, UploadedFileState } from "@/components/CameraPhotoPicker";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
 import {
@@ -101,6 +102,8 @@ export function AdmissionsClient({
   const [editStatus, setEditStatus] = useState<Student["status"]>(
     selectedStudent?.status || "Active"
   );
+  const [editPhoto, setEditPhoto] = useState<UploadedFileState | null>(null);
+  const [removeCurrentPhoto, setRemoveCurrentPhoto] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editToast, setEditToast] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -108,6 +111,7 @@ export function AdmissionsClient({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteToast, setDeleteToast] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!detailOpen) return;
@@ -129,6 +133,8 @@ export function AdmissionsClient({
     setPayToast(null);
     setPayError(null);
     setEditOpen(false);
+    setEditPhoto(null);
+    setRemoveCurrentPhoto(false);
     setEditError(null);
     setEditToast(null);
     setDeleteConfirmOpen(false);
@@ -143,6 +149,8 @@ export function AdmissionsClient({
     setEditAddress(stu.address);
     setEditEmail(stu.email || "");
     setEditStatus(stu.status);
+    setEditPhoto(null);
+    setRemoveCurrentPhoto(false);
     setEditError(null);
     setEditToast(null);
     setDeleteConfirmOpen(false);
@@ -199,6 +207,8 @@ export function AdmissionsClient({
           address: editAddress,
           email: editEmail,
           status: editStatus,
+          photo: editPhoto || undefined,
+          removePhoto: removeCurrentPhoto,
         }),
       });
       const data = await res.json();
@@ -221,6 +231,8 @@ export function AdmissionsClient({
             : p
         )
       );
+      setEditPhoto(null);
+      setRemoveCurrentPhoto(false);
       setEditOpen(false);
       setEditToast("Student details updated.");
     } catch {
@@ -424,15 +436,24 @@ export function AdmissionsClient({
                     >
                       <td className="px-gutter-md py-gutter-sm whitespace-nowrap">
                         <div className="flex items-center gap-gutter-sm">
-                          <span
-                            className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${
-                              active
-                                ? "bg-light-primary text-light-on-primary"
-                                : "bg-light-secondary-container text-light-primary"
-                            }`}
-                          >
-                            {getInitials(stu.fullName)}
-                          </span>
+                          {stu.photoUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={stu.photoUrl}
+                              alt={stu.fullName}
+                              className="w-8 h-8 rounded-full object-cover border border-light-outline-variant shrink-0"
+                            />
+                          ) : (
+                            <span
+                              className={`w-8 h-8 rounded-full flex items-center justify-center font-label text-label-sm shrink-0 ${
+                                active
+                                  ? "bg-light-primary text-light-on-primary"
+                                  : "bg-light-secondary-container text-light-primary"
+                              }`}
+                            >
+                              {getInitials(stu.fullName)}
+                            </span>
+                          )}
                           <div>
                             <p className="font-label text-label-lg text-light-on-surface">{stu.fullName}</p>
                             <p className="font-mono text-mono-sm text-light-primary tabular-nums">
@@ -512,9 +533,25 @@ export function AdmissionsClient({
           >
             <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-start justify-between gap-gutter-sm shrink-0">
               <div className="flex items-center gap-gutter-sm min-w-0">
-                <span className="w-11 h-11 rounded-full bg-white/15 border border-white/25 text-white font-headline text-label-lg flex items-center justify-center shrink-0">
-                  {getInitials(selectedStudent.fullName)}
-                </span>
+                {selectedStudent.photoUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhotoUrl(selectedStudent.photoUrl || null)}
+                    title="View full photo"
+                    className="shrink-0 rounded-full overflow-hidden border-2 border-white/40 hover:border-white transition-colors"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={selectedStudent.photoUrl}
+                      alt={selectedStudent.fullName}
+                      className="w-12 h-12 object-cover"
+                    />
+                  </button>
+                ) : (
+                  <span className="w-11 h-11 rounded-full bg-white/15 border border-white/25 text-white font-headline text-label-lg flex items-center justify-center shrink-0">
+                    {getInitials(selectedStudent.fullName)}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <h2 className="font-headline text-headline-sm text-white truncate">
                     {selectedStudent.fullName}
@@ -665,7 +702,7 @@ export function AdmissionsClient({
                       className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm"
                     />
                   </label>
-                  <label className="flex flex-col gap-gutter-xs sm:col-span-2">
+                  <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-sm">Status</span>
                     <select
                       value={editStatus}
@@ -679,6 +716,30 @@ export function AdmissionsClient({
                       <option value="Inactive">Inactive</option>
                     </select>
                   </label>
+                  <div className="flex flex-col gap-gutter-xs">
+                    <CameraPhotoPicker
+                      label="Student photo"
+                      accept="image/*"
+                      value={editPhoto}
+                      onChange={(val) => {
+                        setEditPhoto(val);
+                        if (val) setRemoveCurrentPhoto(false);
+                      }}
+                      defaultFacing="user"
+                      compact
+                    />
+                    {selectedStudent.photoUrl && !editPhoto && (
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface-variant cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={removeCurrentPhoto}
+                          onChange={(e) => setRemoveCurrentPhoto(e.target.checked)}
+                          className="rounded border-light-outline-variant text-light-error"
+                        />
+                        <span>Remove current photo</span>
+                      </label>
+                    )}
+                  </div>
                 </div>
                 {editError && (
                   <p role="alert" className="font-label text-label-sm text-light-error">
@@ -837,6 +898,40 @@ export function AdmissionsClient({
             </div>
             </div>
           </section>
+        </div>
+      )}
+
+      {previewPhotoUrl && (
+        <div
+          className="animate-backdrop-fade fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-gutter-md"
+          onClick={() => setPreviewPhotoUrl(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-pop max-w-lg w-full bg-white rounded-md overflow-hidden shadow-2xl border border-light-outline-variant"
+          >
+            <div className="flex items-center justify-between px-gutter-md py-gutter-sm border-b border-light-outline-variant">
+              <p className="font-headline text-label-lg text-light-on-surface">
+                Student photo · {selectedStudent?.fullName}
+              </p>
+              <button
+                type="button"
+                aria-label="Close photo preview"
+                onClick={() => setPreviewPhotoUrl(null)}
+                className="text-light-on-surface-variant hover:text-light-on-surface"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+            <div className="p-gutter-md bg-slate-950 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewPhotoUrl}
+                alt={selectedStudent?.fullName || "Student photo"}
+                className="max-h-[70vh] w-auto object-contain rounded"
+              />
+            </div>
+          </div>
         </div>
       )}
     </CrmShell>

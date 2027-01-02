@@ -6,6 +6,7 @@ import {
   isRemoteStoreEnabled,
   loadRemoteDb,
   saveRemoteDb,
+  uploadRemoteMedia,
 } from "@/lib/data/remote-store";
 import {
   AVENUES_MANAGER_ACCOUNT,
@@ -1274,10 +1275,13 @@ export async function updateStudentDetailsRecord(input: {
   address?: string;
   email?: string;
   status?: "Active" | "Completed" | "Inactive";
+  photo?: UploadedMediaInput;
+  removePhoto?: boolean;
   actorName: string;
   actorRole: UserRole;
 }): Promise<{ ok: true; student: Student } | { ok: false; error: string }> {
   const mobile = normalizeMobile(input.mobile);
+  const savedPhoto = await saveUploadedMedia("students", input.photo);
   return mutateDb((db) => {
     const stu = db.students.find((s) => s.id === input.studentId);
     if (!stu) {
@@ -1301,6 +1305,11 @@ export async function updateStudentDetailsRecord(input: {
     stu.address = input.address?.trim() || stu.address;
     stu.email = input.email?.trim() || undefined;
     if (input.status) stu.status = input.status;
+    if (savedPhoto) {
+      stu.photoUrl = savedPhoto.url;
+    } else if (input.removePhoto) {
+      stu.photoUrl = undefined;
+    }
     if (!stu.sharedFamilyNumber) {
       stu.registerNumber = mobile;
     }
@@ -1992,17 +2001,28 @@ export interface UploadedMediaInput {
 }
 
 async function saveUploadedMedia(
-  folder: "vehicles" | "rc" | "tutors" | "tutor-dl",
+  folder: "vehicles" | "rc" | "tutors" | "tutor-dl" | "students",
   file?: UploadedMediaInput
 ): Promise<{ url: string; fileName: string } | null> {
   if (!file || !file.fileName || !file.base64Content) return null;
-  const uploadDir = path.join(getDataDir(), "uploads", folder);
-  await fs.mkdir(uploadDir, { recursive: true });
   const safeName = `${Date.now()}-${file.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const diskPath = path.join(uploadDir, safeName);
   const cleanB64 = file.base64Content.split(",").pop() || "";
-  await fs.writeFile(diskPath, Buffer.from(cleanB64, "base64"));
+  const buffer = Buffer.from(cleanB64, "base64");
   const relPath = `${folder}/${safeName}`;
+
+  if (isRemoteStoreEnabled()) {
+    await uploadRemoteMedia(relPath, buffer, file.fileType || "application/octet-stream");
+  }
+
+  try {
+    const uploadDir = path.join(getDataDir(), "uploads", folder);
+    await fs.mkdir(uploadDir, { recursive: true });
+    const diskPath = path.join(uploadDir, safeName);
+    await fs.writeFile(diskPath, buffer);
+  } catch {
+    // Vercel read-only filesystem fallback uses remote Supabase Storage
+  }
+
   return {
     url: `/api/files?path=${encodeURIComponent(relPath)}`,
     fileName: file.fileName,

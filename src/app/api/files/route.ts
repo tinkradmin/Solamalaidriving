@@ -3,6 +3,7 @@ import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth/session";
 import { getDataDir } from "@/lib/data/paths";
+import { downloadRemoteMedia, isRemoteStoreEnabled } from "@/lib/data/remote-store";
 
 const MIME_MAP: Record<string, string> = {
   ".png": "image/png",
@@ -26,10 +27,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid file path" }, { status: 400 });
   }
 
+  const ext = path.extname(resolved).toLowerCase();
+  const contentType = MIME_MAP[ext] || "application/octet-stream";
+
   try {
     const buffer = await fs.readFile(resolved);
-    const ext = path.extname(resolved).toLowerCase();
-    const contentType = MIME_MAP[ext] || "application/octet-stream";
     return new NextResponse(buffer, {
       headers: {
         "Content-Type": contentType,
@@ -37,6 +39,18 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch {
+    if (isRemoteStoreEnabled()) {
+      const cleanRel = relPath.replace(/\\/g, "/").replace(/^\/+/, "");
+      const remoteBuf = await downloadRemoteMedia(cleanRel);
+      if (remoteBuf) {
+        return new NextResponse(new Uint8Array(remoteBuf), {
+          headers: {
+            "Content-Type": contentType,
+            "Cache-Control": "private, max-age=3600",
+          },
+        });
+      }
+    }
     return NextResponse.json({ error: "File not found" }, { status: 404 });
   }
 }
