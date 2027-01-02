@@ -6,8 +6,10 @@ import { CameraPhotoPicker, UploadedFileState } from "@/components/CameraPhotoPi
 import { SessionUser } from "@/lib/auth/session";
 import {
   AttendanceStatus,
+  ClassBooking,
   StaffAttendanceRecord,
   StaffMember,
+  Student,
   Vehicle,
   VehicleLog,
 } from "@/types/crm";
@@ -18,6 +20,18 @@ import {
   normalizeAttendanceStatus,
 } from "@/lib/format";
 
+const TIME_SLOTS = [
+  "08.00 am to 09.00 am",
+  "09.00 am to 10.00 am",
+  "10.00 am to 11.00 am",
+  "11.00 am to 12.00 pm",
+  "12.00 pm to 01.00 pm",
+  "02.00 pm to 03.00 pm",
+  "03.00 pm to 04.00 pm",
+  "04.00 pm to 05.00 pm",
+  "05.00 pm to 06.00 pm",
+];
+
 interface VehiclesClientProps {
   user: SessionUser;
   today: string;
@@ -25,6 +39,8 @@ interface VehiclesClientProps {
   initialVehicles: Vehicle[];
   initialLogs: VehicleLog[];
   initialTutors: StaffMember[];
+  initialStudents?: Student[];
+  initialBookings?: ClassBooking[];
   initialAttendance: StaffAttendanceRecord[];
 }
 
@@ -35,6 +51,8 @@ export function VehiclesClient({
   initialVehicles,
   initialLogs,
   initialTutors,
+  initialStudents = [],
+  initialBookings = [],
   initialAttendance,
 }: VehiclesClientProps) {
   const [activeTab, setActiveTab] = useState<"vehicles" | "tutors">(initialTab);
@@ -50,10 +68,15 @@ export function VehiclesClient({
 
   // Running log form state
   const [addLogOpen, setAddLogOpen] = useState(false);
+  const [selectedBookingId, setSelectedBookingId] = useState("");
   const [logVehicleId, setLogVehicleId] = useState(initialVehicles[0]?.id || "");
   const [logDriverId, setLogDriverId] = useState(
     initialTutors.find((d) => d.isTutor)?.id || initialTutors[0]?.id || ""
   );
+  const [logStudentId, setLogStudentId] = useState("");
+  const [logStudentName, setLogStudentName] = useState("");
+  const [logClassDetails, setLogClassDetails] = useState("");
+  const [logTimeSlot, setLogTimeSlot] = useState(TIME_SLOTS[0]);
   const [logDate, setLogDate] = useState(today);
   const [startOdo, setStartOdo] = useState(String(initialVehicles[0]?.currentOdometer ?? 0));
   const [endOdo, setEndOdo] = useState(String((initialVehicles[0]?.currentOdometer ?? 0) + 42));
@@ -145,6 +168,32 @@ export function VehiclesClient({
     }
   }
 
+  function onSelectBookingForLog(bookingId: string) {
+    setSelectedBookingId(bookingId);
+    if (!bookingId) return;
+    const booking = initialBookings.find((b) => b.id === bookingId);
+    if (!booking) return;
+    if (booking.vehicleId) {
+      onSelectLogVehicle(booking.vehicleId);
+    }
+    if (booking.tutorStaffId) {
+      setLogDriverId(booking.tutorStaffId);
+    }
+    setLogDate(booking.bookingDate || today);
+    setLogTimeSlot(booking.timeSlot || TIME_SLOTS[0]);
+    setLogStudentId(booking.studentId || "");
+    setLogStudentName(booking.studentName || "");
+    const typeLabel =
+      booking.classType === "onroad"
+        ? "On-road"
+        : booking.classType === "simulator"
+          ? "Simulator"
+          : "Theory";
+    setLogClassDetails(
+      `${typeLabel} Class ${booking.sessionNumber}/${booking.totalSessionsForType}`
+    );
+  }
+
   async function handleSaveLog(e: React.FormEvent) {
     e.preventDefault();
     setTripError(null);
@@ -155,6 +204,10 @@ export function VehiclesClient({
       body: JSON.stringify({
         vehicleId: logVehicleId,
         driverStaffId: logDriverId,
+        studentId: logStudentId || undefined,
+        studentName: logStudentName.trim() || undefined,
+        classDetails: logClassDetails.trim() || undefined,
+        timeSlot: logTimeSlot || undefined,
         logDate,
         startOdometer: Number(startOdo),
         endOdometer: Number(endOdo),
@@ -177,6 +230,10 @@ export function VehiclesClient({
     );
     setStartOdo(String(data.log.endOdometer));
     setEndOdo(String(data.log.endOdometer + 40));
+    setSelectedBookingId("");
+    setLogStudentId("");
+    setLogStudentName("");
+    setLogClassDetails("");
     setRemarks("");
     setAddLogOpen(false);
     setTripToast(`Trip distance (${data.log.distanceKm} km) recorded.`);
@@ -490,6 +547,9 @@ export function VehiclesClient({
       q &&
       !l.registrationNumber.toLowerCase().includes(q) &&
       !l.driverName.toLowerCase().includes(q) &&
+      !(l.studentName || "").toLowerCase().includes(q) &&
+      !(l.classDetails || "").toLowerCase().includes(q) &&
+      !(l.timeSlot || "").toLowerCase().includes(q) &&
       !l.purpose.toLowerCase().includes(q)
     ) {
       return false;
@@ -1046,27 +1106,45 @@ export function VehiclesClient({
                   <table className="w-full text-left border-collapse">
                     <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
                       <tr>
-                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Date &amp; vehicle</th>
-                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Tutor</th>
-                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Odometer</th>
-                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">Distance</th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Date &amp; time</th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Vehicle</th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Student &amp; class details</th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Tutor</th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Odometer</th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right whitespace-nowrap">Distance</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant">
                       {filteredLogs.length === 0 ? (
                         <tr>
-                          <td colSpan={4} className="px-gutter-lg py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
+                          <td colSpan={6} className="px-gutter-lg py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
                             No running logs recorded for this selection yet.
                           </td>
                         </tr>
                       ) : (
                         filteredLogs.map((l) => (
                           <tr key={l.id} className="hover:bg-light-surface-container-low transition-colors">
+                            <td className="px-gutter-md py-gutter-sm whitespace-nowrap">
+                              <p className="font-body text-body-sm text-light-on-surface">
+                                {formatDateDisplay(l.logDate)}
+                              </p>
+                              <p className="font-mono text-[11px] text-light-primary tabular-nums">
+                                {l.timeSlot || "Time not specified"}
+                              </p>
+                            </td>
                             <td className="px-gutter-md py-gutter-sm">
                               <p className="font-mono text-mono-sm text-light-on-surface">{l.registrationNumber}</p>
-                              <p className="font-body text-body-sm text-light-on-surface-variant">
-                                {formatDateDisplay(l.logDate)} · {l.purpose}
+                              <p className="font-body text-body-sm text-light-on-surface-variant">{l.purpose}</p>
+                            </td>
+                            <td className="px-gutter-md py-gutter-sm">
+                              <p className="font-label text-label-md text-light-on-surface">
+                                {l.studentName || "—"}
                               </p>
+                              {l.classDetails && (
+                                <span className="inline-block mt-0.5 px-2 py-0.5 rounded bg-light-secondary-container/70 text-light-primary font-label text-[11px]">
+                                  {l.classDetails}
+                                </span>
+                              )}
                             </td>
                             <td className="px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface">
                               {l.driverName}
@@ -1097,7 +1175,7 @@ export function VehiclesClient({
             >
               <section
                 onClick={(e) => e.stopPropagation()}
-                className="animate-modal-pop w-full max-w-lg max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+                className="animate-modal-pop w-full max-w-xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
               >
                 <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-center justify-between gap-gutter-sm shrink-0">
                   <div>
@@ -1105,7 +1183,7 @@ export function VehiclesClient({
                       Add running entry
                     </h2>
                     <p className="font-body text-body-sm text-white/80">
-                      Ending odometer must be greater than or equal to starting odometer
+                      Link scheduled class or enter student name, class details &amp; time
                     </p>
                   </div>
                   <button
@@ -1119,6 +1197,32 @@ export function VehiclesClient({
                 </header>
 
                 <form onSubmit={handleSaveLog} className="p-gutter-lg flex flex-col gap-gutter-sm overflow-y-auto">
+                  {initialBookings.length > 0 && (
+                    <label className="flex flex-col gap-gutter-xs p-gutter-sm rounded border border-light-outline-variant bg-light-surface-container-low/70">
+                      <span className="font-label text-label-sm text-light-primary">
+                        Quick-fill from scheduled class (optional)
+                      </span>
+                      <select
+                        value={selectedBookingId}
+                        onChange={(e) => onSelectBookingForLog(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm text-light-on-surface"
+                      >
+                        <option value="">-- Choose scheduled class to auto-fill --</option>
+                        {initialBookings.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {formatDateDisplay(b.bookingDate)} · {b.timeSlot} · {b.studentName} ·{" "}
+                            {b.classType === "onroad"
+                              ? "On-road"
+                              : b.classType === "simulator"
+                                ? "Simulator"
+                                : "Theory"}{" "}
+                            Class {b.sessionNumber}/{b.totalSessionsForType} ({b.tutorName})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">Vehicle</span>
                     <select
@@ -1134,7 +1238,7 @@ export function VehiclesClient({
                     </select>
                   </label>
 
-                  <div className="grid grid-cols-2 gap-gutter-sm">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
                     <label className="flex flex-col gap-gutter-xs">
                       <span className="font-label text-label-md text-light-on-surface">Date</span>
                       <input
@@ -1144,6 +1248,44 @@ export function VehiclesClient({
                         onChange={(e) => setLogDate(e.target.value)}
                         className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
                       />
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Time</span>
+                      <select
+                        value={logTimeSlot}
+                        onChange={(e) => setLogTimeSlot(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
+                      >
+                        <option value="">Not specified</option>
+                        {TIME_SLOTS.map((slot) => (
+                          <option key={slot} value={slot}>
+                            {slot}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Student name</span>
+                      <select
+                        value={logStudentId}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setLogStudentId(id);
+                          const st = initialStudents.find((s) => s.id === id);
+                          setLogStudentName(st ? st.fullName : "");
+                        }}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      >
+                        <option value="">-- Optional / General trip --</option>
+                        {initialStudents.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.fullName} ({formatMobileDisplay(s.registerNumber)})
+                          </option>
+                        ))}
+                      </select>
                     </label>
                     <label className="flex flex-col gap-gutter-xs">
                       <span className="font-label text-label-md text-light-on-surface">Tutor / Driver</span>
@@ -1156,6 +1298,35 @@ export function VehiclesClient({
                           <option key={d.id} value={d.id}>{d.fullName}</option>
                         ))}
                       </select>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Class details</span>
+                      <input
+                        type="text"
+                        list="running-log-class-presets"
+                        value={logClassDetails}
+                        onChange={(e) => setLogClassDetails(e.target.value)}
+                        placeholder="e.g. On-road Class 1/10"
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      />
+                      <datalist id="running-log-class-presets">
+                        {Array.from({ length: 10 }, (_, idx) => (
+                          <option key={idx} value={`On-road Class ${idx + 1}/10`} />
+                        ))}
+                      </datalist>
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Purpose</span>
+                      <input
+                        type="text"
+                        required
+                        value={purpose}
+                        onChange={(e) => setPurpose(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      />
                     </label>
                   </div>
 
@@ -1191,17 +1362,6 @@ export function VehiclesClient({
                       ? `${Number(endOdo) - Number(startOdo)} km`
                       : "Invalid (ending < starting)"}
                   </p>
-
-                  <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-light-on-surface">Purpose</span>
-                    <input
-                      type="text"
-                      required
-                      value={purpose}
-                      onChange={(e) => setPurpose(e.target.value)}
-                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
-                    />
-                  </label>
 
                   <input
                     type="text"

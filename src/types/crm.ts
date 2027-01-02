@@ -301,6 +301,10 @@ export interface VehicleLog {
   logDate: string;
   driverStaffId: string;
   driverName: string;
+  studentId?: string;
+  studentName?: string;
+  classDetails?: string;
+  timeSlot?: string;
   startOdometer: number;
   endOdometer: number;
   distanceKm: number;

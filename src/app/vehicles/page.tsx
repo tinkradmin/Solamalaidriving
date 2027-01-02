@@ -27,6 +27,8 @@ export default async function VehiclesPage({
       initialVehicles={db.vehicles}
       initialLogs={db.vehicleLogs}
       initialTutors={db.staff.filter((s) => s.status === "Active")}
+      initialStudents={db.students.filter((s) => s.status !== "Inactive")}
+      initialBookings={db.classBookings.filter((b) => b.status !== "Cancelled")}
       initialAttendance={db.attendance}
     />
   );

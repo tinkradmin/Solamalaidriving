@@ -1889,6 +1889,10 @@ export async function addVehicleLogRecord(input: {
   vehicleId: string;
   logDate: string;
   driverStaffId: string;
+  studentId?: string;
+  studentName?: string;
+  classDetails?: string;
+  timeSlot?: string;
   startOdometer: number;
   endOdometer: number;
   purpose: string;
@@ -1909,8 +1913,13 @@ export async function addVehicleLogRecord(input: {
   return mutateDb((db) => {
     const vehicle = db.vehicles.find((v) => v.id === input.vehicleId);
     const driver = db.staff.find((s) => s.id === input.driverStaffId);
+    const student = input.studentId
+      ? db.students.find((s) => s.id === input.studentId)
+      : undefined;
     if (!vehicle) return { ok: false, error: "Vehicle not found." };
 
+    const resolvedStudentName =
+      student?.fullName || input.studentName?.trim() || "";
     const distanceKm = input.endOdometer - input.startOdometer;
     const log: VehicleLog = {
       id: uid("vlog"),
@@ -1920,6 +1929,10 @@ export async function addVehicleLogRecord(input: {
       logDate: input.logDate || todayIsoDate(),
       driverStaffId: driver?.id || "",
       driverName: driver?.fullName || "Unassigned",
+      studentId: student?.id || input.studentId?.trim() || undefined,
+      studentName: resolvedStudentName || undefined,
+      classDetails: input.classDetails?.trim() || undefined,
+      timeSlot: input.timeSlot?.trim() || undefined,
       startOdometer: input.startOdometer,
       endOdometer: input.endOdometer,
       distanceKm,
