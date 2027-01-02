@@ -42,7 +42,7 @@ import {
   Vehicle,
   VehicleLog,
 } from "@/types/crm";
-import { addDaysIsoDate, currentMonthKey, doTimeSlotsOverlap, normalizeMobile, todayIsoDate } from "@/lib/format";
+import { addDaysIsoDate, currentMonthKey, doTimeSlotsOverlap, formatDateDisplay, normalizeMobile, todayIsoDate } from "@/lib/format";
 import type {
   ParsedStudentImportRow,
   StudentImportRowError,
@@ -1762,7 +1762,13 @@ export async function updateClassBookingStatusRecord(input: {
         return { ok: false, statusCode: 409, error: conflictCheck.error };
       }
 
-      const prevSlotDesc = `${booking.bookingDate} ${booking.timeSlot}`;
+      const prevDate = booking.bookingDate;
+      const prevTimeSlot = booking.timeSlot;
+      const prevTutorName = booking.tutorName;
+      const prevVehicleLabel = booking.vehicleLabel;
+      const classLabel = `${booking.classType} Class ${String(booking.sessionNumber).padStart(2, "0")}/${String(booking.totalSessionsForType).padStart(2, "0")}`;
+      const reasonText = (input.remarks || "").trim();
+
       booking.bookingDate = nextDate;
       booking.timeSlot = nextSlot;
       booking.tutorStaffId = tutor.id;
@@ -1774,13 +1780,21 @@ export async function updateClassBookingStatusRecord(input: {
         booking.vehicleLabel = input.locationLabel.trim();
       }
       booking.status = "Rescheduled";
-      if (input.remarks !== undefined) booking.remarks = input.remarks;
+      if (reasonText) booking.remarks = reasonText;
       booking.history.push({
         at: new Date().toISOString(),
         by: input.actorName,
         fromStatus: prevStatus,
         toStatus: "Rescheduled",
-        note: `Rescheduled from ${prevSlotDesc} to ${nextDate} ${nextSlot}${input.remarks ? ` · ${input.remarks}` : ""}`,
+        note: `Previous: ${formatDateDisplay(prevDate)} · ${prevTimeSlot} · ${classLabel} (${prevTutorName} / ${prevVehicleLabel}) → New: ${formatDateDisplay(nextDate)} · ${nextSlot}${reasonText ? ` · Reason: ${reasonText}` : ""}`,
+        previousDate: prevDate,
+        previousTimeSlot: prevTimeSlot,
+        previousClassLabel: classLabel,
+        previousTutorName: prevTutorName,
+        previousVehicleLabel: prevVehicleLabel,
+        newDate: nextDate,
+        newTimeSlot: nextSlot,
+        reason: reasonText || undefined,
       });
     } else {
       booking.status = input.status;

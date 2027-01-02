@@ -156,6 +156,14 @@ export interface ClassBookingHistoryEntry {
   fromStatus: string;
   toStatus: string;
   note: string;
+  previousDate?: string;
+  previousTimeSlot?: string;
+  previousClassLabel?: string;
+  previousTutorName?: string;
+  previousVehicleLabel?: string;
+  newDate?: string;
+  newTimeSlot?: string;
+  reason?: string;
 }
 
 export interface ClassBooking {

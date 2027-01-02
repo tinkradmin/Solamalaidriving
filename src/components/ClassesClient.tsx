@@ -411,7 +411,7 @@ export function ClassesClient({
     setRescheduleLocation(
       b.classType === "onroad" ? "" : b.vehicleLabel || "Classroom A"
     );
-    setRescheduleRemarks(b.remarks || "");
+    setRescheduleRemarks("");
     setRescheduleError(null);
   }
 
@@ -948,16 +948,82 @@ export function ClassesClient({
                     </tr>
                     {expandedId === b.id && (
                       <tr className="bg-light-surface-container-low">
-                        <td colSpan={5} className="px-gutter-md py-gutter-sm font-body text-body-sm text-light-on-surface-variant">
-                          <strong>Change history:</strong>{" "}
-                          {b.history.length === 0
-                            ? "Initial booking"
-                            : b.history
-                              .map(
-                                (h) =>
-                                  `${h.fromStatus} -> ${h.toStatus} (${h.by})`
-                              )
-                              .join(" · ")}
+                        <td colSpan={5} className="px-gutter-lg py-gutter-md font-body text-body-sm text-light-on-surface-variant">
+                          <div className="flex flex-col gap-gutter-xs">
+                            <p className="font-label text-label-md text-light-on-surface">
+                              Change history ({b.history.length})
+                            </p>
+                            {b.history.length === 0 ? (
+                              <p>Initial booking</p>
+                            ) : (
+                              <div className="flex flex-col gap-1.5">
+                                {b.history.map((h, idx) => {
+                                  const classLabel =
+                                    h.previousClassLabel ||
+                                    `${b.classType} Class ${String(b.sessionNumber).padStart(2, "0")}/${String(b.totalSessionsForType).padStart(2, "0")}`;
+                                  return (
+                                    <div
+                                      key={`${b.id}-hist-${idx}`}
+                                      className="rounded border border-light-outline-variant bg-white px-gutter-sm py-gutter-xs flex flex-col gap-1"
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-gutter-xs">
+                                        <span className="font-label text-label-sm text-light-on-surface">
+                                          {h.fromStatus} → {h.toStatus}{" "}
+                                          <span className="text-light-on-surface-variant font-normal">
+                                            by {h.by}
+                                          </span>
+                                        </span>
+                                        <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                                          {formatDateDisplay(h.at)}
+                                        </span>
+                                      </div>
+
+                                      {h.toStatus === "Rescheduled" && h.previousDate ? (
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-gutter-md gap-y-1 pt-1 border-t border-light-outline-variant/60 text-[12px]">
+                                          <p>
+                                            <span className="font-label text-light-on-surface">Previous Date:</span>{" "}
+                                            <span className="tabular-nums">{formatDateDisplay(h.previousDate)}</span>
+                                          </p>
+                                          <p>
+                                            <span className="font-label text-light-on-surface">Previous Time:</span>{" "}
+                                            <span className="tabular-nums">{h.previousTimeSlot || "—"}</span>
+                                          </p>
+                                          <p className="capitalize">
+                                            <span className="font-label text-light-on-surface">Class:</span>{" "}
+                                            {classLabel}
+                                          </p>
+                                          <p>
+                                            <span className="font-label text-light-on-surface">Reason:</span>{" "}
+                                            {h.reason || "—"}
+                                          </p>
+                                          {(h.previousTutorName || h.previousVehicleLabel) && (
+                                            <p className="sm:col-span-2 text-light-on-surface-variant">
+                                              <span className="font-label text-light-on-surface">Previous Tutor / Vehicle:</span>{" "}
+                                              {h.previousTutorName || "—"} · {h.previousVehicleLabel || "—"}
+                                            </p>
+                                          )}
+                                          {h.newDate && (
+                                            <p className="sm:col-span-2 text-light-primary">
+                                              <span className="font-label">Rescheduled To:</span>{" "}
+                                              <span className="tabular-nums">
+                                                {formatDateDisplay(h.newDate)} · {h.newTimeSlot}
+                                              </span>
+                                            </p>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        h.note && (
+                                          <p className="text-[12px] text-light-on-surface-variant">
+                                            {h.note}
+                                          </p>
+                                        )
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     )}
