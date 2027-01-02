@@ -114,6 +114,21 @@ export function ClassesClient({
         (targetClassType === "theory" ? b.classType !== "theory" : true)
     );
 
+  const findVehicleSlotConflict = (
+    targetVehicleId: string,
+    targetDate: string,
+    targetSlot: string,
+    bookingList: ClassBooking[] = bookings
+  ) =>
+    bookingList.find(
+      (b) =>
+        b.classType === "onroad" &&
+        b.vehicleId === targetVehicleId &&
+        b.bookingDate === targetDate &&
+        b.status === "Scheduled" &&
+        doTimeSlotsOverlap(b.timeSlot, targetSlot)
+    );
+
   const countTutorTheoryStudents = (
     targetTutorId: string,
     targetDate: string,
@@ -139,6 +154,13 @@ export function ClassesClient({
     timeSlot,
     classType
   );
+  const currentVehicleConflict =
+    classType === "onroad" && vehicleId
+      ? findVehicleSlotConflict(vehicleId, bookingDate, timeSlot)
+      : undefined;
+  const currentVehicleObj = vehicles.find((v) => v.id === vehicleId);
+  const currentVehicleInService =
+    classType === "onroad" && currentVehicleObj?.status === "In service";
   const availableTheoryStudents = students.filter(
     (s) => !findStudentSlotConflict(s.id, bookingDate, timeSlot)
   );
@@ -152,7 +174,8 @@ export function ClassesClient({
     currentSlot: string,
     currentTutorId: string,
     nextClassType: ClassType = classType,
-    bookingList: ClassBooking[] = bookings
+    bookingList: ClassBooking[] = bookings,
+    currentVehicleId: string = vehicleId
   ) {
     let resolvedSlot = currentSlot;
     if (
@@ -191,24 +214,50 @@ export function ClassesClient({
         setTutorStaffId(firstFreeTutor.id);
       }
     }
+
+    if (nextClassType === "onroad") {
+      const selectedVeh = vehicles.find((v) => v.id === currentVehicleId);
+      const vehBusy =
+        !selectedVeh ||
+        selectedVeh.status === "In service" ||
+        Boolean(
+          findVehicleSlotConflict(
+            currentVehicleId,
+            nextDate,
+            resolvedSlot,
+            bookingList
+          )
+        );
+      if (vehBusy) {
+        const firstFreeVehicle = vehicles.find(
+          (v) =>
+            v.status === "Active" &&
+            !findVehicleSlotConflict(v.id, nextDate, resolvedSlot, bookingList)
+        );
+        if (firstFreeVehicle) {
+          setVehicleId(firstFreeVehicle.id);
+        }
+      }
+    }
   }
 
   function openScheduleModal(prefillSlot?: string, targetDate?: string) {
     setBookError(null);
     const effectiveDate = targetDate || bookingDate;
+    const effectiveSlot = prefillSlot || timeSlot;
     if (targetDate) {
       setBookingDate(targetDate);
     }
     if (prefillSlot) {
       setTimeSlot(prefillSlot);
-      syncAvailableSelection(
-        studentId,
-        effectiveDate,
-        prefillSlot,
-        tutorStaffId,
-        classType
-      );
     }
+    syncAvailableSelection(
+      studentId,
+      effectiveDate,
+      effectiveSlot,
+      tutorStaffId,
+      classType
+    );
     setScheduleOpen(true);
   }
 
@@ -257,6 +306,18 @@ export function ClassesClient({
     if (currentTutorConflict) {
       setBookError(
         `Tutor conflict: Selected tutor is already scheduled on ${formatDateDisplay(bookingDate)} (${currentTutorConflict.timeSlot}) with ${currentTutorConflict.studentName}.`
+      );
+      return;
+    }
+    if (currentVehicleInService) {
+      setBookError(
+        `Vehicle unavailable: ${currentVehicleObj?.registrationNumber || "Selected vehicle"} is marked In service.`
+      );
+      return;
+    }
+    if (currentVehicleConflict) {
+      setBookError(
+        `Vehicle conflict: Selected vehicle is already booked on ${formatDateDisplay(bookingDate)} (${currentVehicleConflict.timeSlot}) with ${currentVehicleConflict.studentName}.`
       );
       return;
     }
@@ -986,6 +1047,10 @@ export function ClassesClient({
                       slot,
                       classType
                     );
+                    const vehicleConflict =
+                      classType === "onroad" && vehicleId
+                        ? findVehicleSlotConflict(vehicleId, bookingDate, slot)
+                        : undefined;
                     return (
                       <option
                         key={slot}
@@ -996,7 +1061,9 @@ export function ClassesClient({
                           ? `${slot} (Student already scheduled)`
                           : tutorConflict
                             ? `${slot} (Selected tutor busy)`
-                            : slot}
+                            : vehicleConflict
+                              ? `${slot} (Selected vehicle booked)`
+                              : slot}
                       </option>
                     );
                   })}
@@ -1051,12 +1118,38 @@ export function ClassesClient({
                     onChange={(e) => setVehicleId(e.target.value)}
                     className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm text-light-on-surface"
                   >
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.registrationNumber} · {v.model} ({v.status})
-                      </option>
-                    ))}
+                    {vehicles.map((v) => {
+                      const vehicleBusy = findVehicleSlotConflict(
+                        v.id,
+                        bookingDate,
+                        timeSlot
+                      );
+                      const inService = v.status === "In service";
+                      return (
+                        <option
+                          key={v.id}
+                          value={v.id}
+                          disabled={Boolean(vehicleBusy) || inService}
+                        >
+                          {inService
+                            ? `${v.registrationNumber} · ${v.model} (In service)`
+                            : vehicleBusy
+                              ? `${v.registrationNumber} · ${v.model} (Already booked)`
+                              : `${v.registrationNumber} · ${v.model} (${v.status})`}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {currentVehicleInService && (
+                    <span className="font-body text-body-sm text-light-error">
+                      Selected vehicle is marked In service. Choose an Active vehicle.
+                    </span>
+                  )}
+                  {currentVehicleConflict && (
+                    <span className="font-body text-body-sm text-light-error">
+                      Selected vehicle is already booked in this 1-hour slot ({currentVehicleConflict.studentName}). Choose another vehicle or time slot.
+                    </span>
+                  )}
                 </label>
               ) : (
                 <label className="flex flex-col gap-gutter-xs">
