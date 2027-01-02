@@ -15,8 +15,10 @@ import {
 } from "@/types/crm";
 import {
   ATTENDANCE_OPTIONS,
+  calculateTimeDurationLabel,
   formatDateDisplay,
   formatMobileDisplay,
+  formatTimeDisplay,
   normalizeAttendanceStatus,
 } from "@/lib/format";
 
@@ -479,16 +481,42 @@ export function VehiclesClient({
     setBannerToast(`Removed tutor ${tutor.fullName}.`);
   }
 
-  async function handleChangeAttendance(member: StaffMember, next: AttendanceStatus) {
+  async function handleChangeAttendance(
+    member: StaffMember,
+    next: AttendanceStatus,
+    nextCheckIn?: string,
+    nextCheckOut?: string
+  ) {
     const previousAttendance = attendance;
+    const isWorking =
+      next === "Present" || next === "Half day leave" || next === "Permission";
     setAttendance((prev) => {
-      const exists = prev.some(
+      const existing = prev.find(
         (a) => a.staffId === member.id && a.attendanceDate === today
       );
-      if (exists) {
+      if (existing) {
+        const updatedCheckIn =
+          nextCheckIn !== undefined
+            ? nextCheckIn
+            : isWorking && !existing.checkIn
+              ? "08:30"
+              : !isWorking && nextCheckOut === undefined
+                ? ""
+                : existing.checkIn;
+        const updatedCheckOut =
+          nextCheckOut !== undefined
+            ? nextCheckOut
+            : !isWorking && nextCheckIn === undefined
+              ? ""
+              : existing.checkOut;
         return prev.map((a) =>
           a.staffId === member.id && a.attendanceDate === today
-            ? { ...a, status: next }
+            ? {
+                ...a,
+                status: next,
+                checkIn: updatedCheckIn,
+                checkOut: updatedCheckOut,
+              }
             : a
         );
       }
@@ -501,8 +529,8 @@ export function VehiclesClient({
           designation: member.designation,
           attendanceDate: today,
           status: next,
-          checkIn: "",
-          checkOut: "",
+          checkIn: nextCheckIn !== undefined ? nextCheckIn : isWorking ? "08:30" : "",
+          checkOut: nextCheckOut !== undefined ? nextCheckOut : "",
           remarks: "",
         },
       ];
@@ -516,6 +544,8 @@ export function VehiclesClient({
           staffId: member.id,
           attendanceDate: today,
           status: next,
+          checkIn: nextCheckIn,
+          checkOut: nextCheckOut,
         }),
       });
       const data = await res.json();
@@ -1738,7 +1768,7 @@ export function VehiclesClient({
                   Tutors, driving licences &amp; attendance
                 </h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Select today&apos;s attendance: Present, Leave, Half day leave, or Permission
+                  Mark today&apos;s status (Present, Leave, Half day leave, Permission) along with In time &amp; Out time
                 </p>
               </div>
               {canManageTutors && (
@@ -1761,7 +1791,9 @@ export function VehiclesClient({
                     <th className="px-gutter-lg py-gutter-sm font-label text-label-md text-light-on-surface-variant">Tutor</th>
                     <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Role</th>
                     <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Driving license</th>
-                    <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant">Today&apos;s attendance</th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Today&apos;s attendance</th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">In time</th>
+                    <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-variant whitespace-nowrap">Out time</th>
                     {canManageTutors && (
                       <th className="px-gutter-lg py-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">Actions</th>
                     )}
@@ -1771,6 +1803,9 @@ export function VehiclesClient({
                   {filteredTutors.map((t) => {
                     const att = todayAtt.find((a) => a.staffId === t.id);
                     const attStatus = normalizeAttendanceStatus(att?.status);
+                    const inTime = att?.checkIn || "";
+                    const outTime = att?.checkOut || "";
+                    const durationLabel = calculateTimeDurationLabel(inTime, outTime);
                     const initials = t.fullName
                       .split(" ")
                       .filter(Boolean)
@@ -1848,12 +1883,17 @@ export function VehiclesClient({
                               )}
                             </div>
                           </td>
-                          <td className="px-gutter-md py-gutter-md">
+                          <td className="px-gutter-md py-gutter-md whitespace-nowrap">
                             <select
                               aria-label={`Today's attendance for ${t.fullName}`}
                               value={attStatus}
                               onChange={(e) =>
-                                handleChangeAttendance(t, e.target.value as AttendanceStatus)
+                                handleChangeAttendance(
+                                  t,
+                                  e.target.value as AttendanceStatus,
+                                  undefined,
+                                  undefined
+                                )
                               }
                               className={`rounded-md border border-light-outline-variant px-gutter-sm py-1 font-label text-label-sm focus:outline-none focus:ring-2 focus:ring-light-primary ${
                                 attStatus === "Present"
@@ -1871,6 +1911,55 @@ export function VehiclesClient({
                                 </option>
                               ))}
                             </select>
+                          </td>
+                          <td className="px-gutter-md py-gutter-md whitespace-nowrap">
+                            <div className="flex flex-col gap-0.5">
+                              <input
+                                type="time"
+                                aria-label={`In time for ${t.fullName}`}
+                                value={inTime}
+                                onChange={(e) =>
+                                  handleChangeAttendance(
+                                    t,
+                                    attStatus,
+                                    e.target.value,
+                                    outTime
+                                  )
+                                }
+                                className="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 font-mono text-mono-sm text-light-on-surface tabular-nums"
+                              />
+                              <span className="font-mono text-[11px] text-light-on-surface-variant">
+                                {inTime ? `In: ${formatTimeDisplay(inTime)}` : "Not marked"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-gutter-md py-gutter-md whitespace-nowrap">
+                            <div className="flex flex-col gap-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="time"
+                                  aria-label={`Out time for ${t.fullName}`}
+                                  value={outTime}
+                                  onChange={(e) =>
+                                    handleChangeAttendance(
+                                      t,
+                                      attStatus,
+                                      inTime,
+                                      e.target.value
+                                    )
+                                  }
+                                  className="rounded-md border border-light-outline-variant bg-light-surface-container-low px-2 py-1 font-mono text-mono-sm text-light-on-surface tabular-nums"
+                                />
+                                {durationLabel && (
+                                  <span className="px-1.5 py-0.5 rounded bg-light-secondary-container text-light-primary font-mono text-[11px] tabular-nums">
+                                    {durationLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <span className="font-mono text-[11px] text-light-on-surface-variant">
+                                {outTime ? `Out: ${formatTimeDisplay(outTime)}` : "Pending"}
+                              </span>
+                            </div>
                           </td>
                           {canManageTutors && (
                             <td className="px-gutter-lg py-gutter-md text-right whitespace-nowrap">
@@ -1898,7 +1987,7 @@ export function VehiclesClient({
                         </tr>
                         {editingTutorId === t.id && (
                           <tr className="bg-light-surface-container-low">
-                            <td colSpan={5} className="px-gutter-lg py-gutter-md">
+                            <td colSpan={canManageTutors ? 7 : 6} className="px-gutter-lg py-gutter-md">
                               <form onSubmit={handleUpdateTutorFiles} className="grid grid-cols-1 sm:grid-cols-4 gap-gutter-sm items-end">
                                 <label className="flex flex-col gap-gutter-xs">
                                   <span className="font-label text-label-sm">DL number</span>

@@ -289,6 +289,8 @@ export async function PATCH(request: NextRequest) {
         markAllPresent: Boolean(body.markAllPresent),
         attendanceDate: body.attendanceDate || todayIsoDate(),
         status: body.status || "Present",
+        checkIn: typeof body.checkIn === "string" ? body.checkIn : undefined,
+        checkOut: typeof body.checkOut === "string" ? body.checkOut : undefined,
         remarks: body.remarks,
         actorName: auth.user.fullName,
         actorRole: auth.user.role,

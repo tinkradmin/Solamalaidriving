@@ -16,6 +16,7 @@ import {
 } from "@/types/crm";
 import {
   ATTENDANCE_OPTIONS,
+  calculateTimeDurationLabel,
   formatDateDisplay,
   formatINR,
   getInitials,
@@ -113,12 +114,39 @@ export function ManagerDashboardClient({
 
   async function handleChangeAttendance(
     record: StaffAttendanceRecord,
-    nextStatus: AttendanceStatus
+    nextStatus: AttendanceStatus,
+    nextCheckIn?: string,
+    nextCheckOut?: string
   ) {
-    const previousStatus = record.status;
-    if (previousStatus === nextStatus) return;
+    const previousAttendance = attendance;
+    const isWorking =
+      nextStatus === "Present" ||
+      nextStatus === "Half day leave" ||
+      nextStatus === "Permission";
     setAttendance((prev) =>
-      prev.map((a) => (a.staffId === record.staffId ? { ...a, status: nextStatus } : a))
+      prev.map((a) => {
+        if (a.staffId !== record.staffId) return a;
+        const updatedIn =
+          nextCheckIn !== undefined
+            ? nextCheckIn
+            : isWorking && !a.checkIn
+              ? "08:30"
+              : !isWorking && nextCheckOut === undefined
+                ? ""
+                : a.checkIn;
+        const updatedOut =
+          nextCheckOut !== undefined
+            ? nextCheckOut
+            : !isWorking && nextCheckIn === undefined
+              ? ""
+              : a.checkOut;
+        return {
+          ...a,
+          status: nextStatus,
+          checkIn: updatedIn,
+          checkOut: updatedOut,
+        };
+      })
     );
     try {
       const res = await fetch("/api/staff", {
@@ -129,21 +157,22 @@ export function ManagerDashboardClient({
           staffId: record.staffId,
           attendanceDate: today,
           status: nextStatus,
+          checkIn: nextCheckIn,
+          checkOut: nextCheckOut,
         }),
       });
-      if (!res.ok) {
-        setAttendance((prev) =>
-          prev.map((a) =>
-            a.staffId === record.staffId ? { ...a, status: previousStatus } : a
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && Array.isArray(data.attendance)) {
+        setAttendance(
+          data.attendance.filter(
+            (a: StaffAttendanceRecord) => a.attendanceDate === today
           )
         );
+      } else if (!res.ok) {
+        setAttendance(previousAttendance);
       }
     } catch {
-      setAttendance((prev) =>
-        prev.map((a) =>
-          a.staffId === record.staffId ? { ...a, status: previousStatus } : a
-        )
-      );
+      setAttendance(previousAttendance);
     }
   }
 
@@ -407,23 +436,61 @@ export function ManagerDashboardClient({
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
+              <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th className="px-gutter-lg py-gutter-xs font-label text-label-sm text-light-on-surface-variant">Tutor</th>
+                  <th className="px-gutter-md py-gutter-xs font-label text-label-sm text-light-on-surface-variant">In time</th>
+                  <th className="px-gutter-md py-gutter-xs font-label text-label-sm text-light-on-surface-variant">Out time</th>
+                  <th className="px-gutter-lg py-gutter-xs font-label text-label-sm text-light-on-surface-variant text-right">Status</th>
+                </tr>
+              </thead>
               <tbody className="divide-y divide-light-outline-variant">
                 {filteredAttendance.map((a) => {
                   const attStatus = normalizeAttendanceStatus(a.status);
+                  const durationLabel = calculateTimeDurationLabel(a.checkIn, a.checkOut);
                   return (
                     <tr key={a.staffId} className="hover:bg-light-surface-container-low">
-                      <td className="px-gutter-lg py-gutter-md font-label text-label-lg text-light-on-surface">
+                      <td className="px-gutter-lg py-gutter-sm font-label text-label-lg text-light-on-surface">
                         <div className="flex items-center gap-gutter-sm">
                           <span className="w-8 h-8 rounded-full bg-light-secondary-container text-light-primary font-label text-label-sm flex items-center justify-center shrink-0">
                             {getInitials(a.staffName)}
                           </span>
-                          <span>{a.staffName}</span>
+                          <div>
+                            <p className="font-label text-label-md text-light-on-surface">{a.staffName}</p>
+                            <p className="font-body text-body-sm text-light-on-surface-variant">{a.designation}</p>
+                          </div>
                         </div>
                       </td>
-                      <td className="px-gutter-md py-gutter-md font-body text-body-md text-light-on-surface-variant">
-                        {a.designation}
+                      <td className="px-gutter-md py-gutter-sm">
+                        <input
+                          type="time"
+                          aria-label={`In time for ${a.staffName}`}
+                          value={a.checkIn || ""}
+                          onChange={(e) =>
+                            handleChangeAttendance(a, attStatus, e.target.value, a.checkOut || "")
+                          }
+                          className="rounded border border-light-outline-variant bg-light-surface-container-low px-2 py-1 font-mono text-mono-sm tabular-nums"
+                        />
                       </td>
-                      <td className="px-gutter-lg py-gutter-md text-right">
+                      <td className="px-gutter-md py-gutter-sm">
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="time"
+                            aria-label={`Out time for ${a.staffName}`}
+                            value={a.checkOut || ""}
+                            onChange={(e) =>
+                              handleChangeAttendance(a, attStatus, a.checkIn || "", e.target.value)
+                            }
+                            className="rounded border border-light-outline-variant bg-light-surface-container-low px-2 py-1 font-mono text-mono-sm tabular-nums"
+                          />
+                          {durationLabel && (
+                            <span className="px-1.5 py-0.5 rounded bg-light-secondary-container text-light-primary font-mono text-[11px] tabular-nums">
+                              {durationLabel}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-gutter-lg py-gutter-sm text-right">
                         <select
                           aria-label={`Attendance for ${a.staffName}`}
                           value={attStatus}

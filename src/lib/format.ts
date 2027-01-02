@@ -130,3 +130,27 @@ export function getInitials(name?: string | null): string {
       .join("") || "?"
   );
 }
+
+export function formatTimeDisplay(hhmm?: string | null): string {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return "";
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const period = h >= 12 ? "pm" : "am";
+  const hour12 = h % 12 || 12;
+  return `${String(hour12).padStart(2, "0")}:${mStr} ${period}`;
+}
+
+export function calculateTimeDurationLabel(
+  inTime?: string | null,
+  outTime?: string | null
+): string {
+  if (!inTime || !outTime) return "";
+  if (!/^\d{2}:\d{2}$/.test(inTime) || !/^\d{2}:\d{2}$/.test(outTime)) return "";
+  const [inH, inM] = inTime.split(":").map(Number);
+  const [outH, outM] = outTime.split(":").map(Number);
+  const diff = outH * 60 + outM - (inH * 60 + inM);
+  if (diff < 0) return "";
+  const hrs = Math.floor(diff / 60);
+  const mins = diff % 60;
+  return `${hrs}h ${String(mins).padStart(2, "0")}m`;
+}

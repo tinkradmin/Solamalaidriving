@@ -2141,6 +2141,8 @@ export async function setStaffAttendanceRecord(input: {
   markAllPresent?: boolean;
   attendanceDate: string;
   status: AttendanceStatus;
+  checkIn?: string;
+  checkOut?: string;
   remarks?: string;
   actorName: string;
   actorRole: UserRole;
@@ -2148,6 +2150,11 @@ export async function setStaffAttendanceRecord(input: {
   return mutateDb((db) => {
     const date = input.attendanceDate || todayIsoDate();
     const month = date.slice(0, 7);
+    const isWorking =
+      input.status === "Present" ||
+      input.status === "Half day leave" ||
+      input.status === "Permission" ||
+      input.status === "Half-day";
 
     const targets = input.markAllPresent
       ? db.staff.filter((s) => s.status === "Active")
@@ -2160,14 +2167,16 @@ export async function setStaffAttendanceRecord(input: {
       if (existing) {
         existing.status = input.status;
         if (input.remarks !== undefined) existing.remarks = input.remarks;
-        if (
-          (input.status === "Present" ||
-            input.status === "Half day leave" ||
-            input.status === "Permission" ||
-            input.status === "Half-day") &&
-          !existing.checkIn
-        ) {
+        if (input.checkIn !== undefined) {
+          existing.checkIn = input.checkIn.trim();
+        } else if (isWorking && !existing.checkIn) {
           existing.checkIn = "08:30";
+        } else if (!isWorking && input.checkOut === undefined) {
+          existing.checkIn = "";
+          existing.checkOut = "";
+        }
+        if (input.checkOut !== undefined) {
+          existing.checkOut = input.checkOut.trim();
         }
       } else {
         db.attendance.push({
@@ -2178,13 +2187,12 @@ export async function setStaffAttendanceRecord(input: {
           attendanceDate: date,
           status: input.status,
           checkIn:
-            input.status === "Present" ||
-              input.status === "Half day leave" ||
-              input.status === "Permission" ||
-              input.status === "Half-day"
-              ? "08:30"
-              : "",
-          checkOut: "",
+            input.checkIn !== undefined
+              ? input.checkIn.trim()
+              : isWorking
+                ? "08:30"
+                : "",
+          checkOut: input.checkOut !== undefined ? input.checkOut.trim() : "",
           remarks: input.remarks || "",
         });
       }
@@ -2224,7 +2232,15 @@ export async function setStaffAttendanceRecord(input: {
       input.markAllPresent ? "MARK_ALL_ATTENDANCE" : "UPDATE_ATTENDANCE",
       "staff_attendance",
       input.staffId || "all",
-      `Attendance ${date}: ${input.markAllPresent ? "All Present" : `${targets[0]?.fullName} -> ${input.status}`}`
+      `Attendance ${date}: ${
+        input.markAllPresent
+          ? "All Present"
+          : `${targets[0]?.fullName} -> ${input.status}${
+              input.checkIn || input.checkOut
+                ? ` (${input.checkIn || "--:--"} - ${input.checkOut || "--:--"})`
+                : ""
+            }`
+      }`
     );
 
     return { attendance: db.attendance, payroll: db.payroll };
