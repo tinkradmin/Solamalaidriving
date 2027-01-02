@@ -559,14 +559,17 @@ export function LandingClient({ schoolSettings, courses }: LandingClientProps) {
 
       {/* Footer */}
       <footer className="mt-auto border-t border-light-outline-variant bg-light-surface-container-lowest">
-        <div className="max-w-7xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md flex items-center justify-center text-center">
+        <div className="max-w-7xl mx-auto px-gutter-md sm:px-gutter-lg py-gutter-md flex flex-col items-center justify-center gap-1 text-center">
+          <p className="font-body text-body-sm text-light-on-surface-variant">
+            © 2026 Solamalai driving school. All rights reserved.
+          </p>
           <a
             href="https://www.tinkrspace.com"
             target="_blank"
             rel="noopener noreferrer"
             className="font-body text-body-sm text-light-on-surface-variant hover:text-light-primary hover:underline transition-colors"
           >
-            © 2026 TINKR. All rights reserved.
+            powered by TINKR
           </a>
         </div>
       </footer>
