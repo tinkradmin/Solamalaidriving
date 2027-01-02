@@ -323,6 +323,10 @@ function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
     db.vehiclesClearedV1 = true;
     dirty = true;
   }
+  if (db.classBookings.some((b) => b.status === "Cancelled")) {
+    db.classBookings = db.classBookings.filter((b) => b.status !== "Cancelled");
+    dirty = true;
+  }
   if (syncEnquiryFollowUpCycle(db, today)) {
     dirty = true;
   }
@@ -428,7 +432,7 @@ async function mutateDb<T>(fn: (db: CrmDatabase) => T | Promise<T>): Promise<T> 
     return result;
   };
   const next = writeQueue.then(run, run);
-  writeQueue = next.catch(() => {});
+  writeQueue = next.catch(() => { });
   globalForDb.__solamalaiWriteQueue = writeQueue;
   return next;
 }
@@ -1143,8 +1147,8 @@ export async function importStudentsBatch(input: {
         row.status === "Completed"
           ? "Completed"
           : row.status === "Inactive"
-          ? "Cancelled"
-          : "Active";
+            ? "Cancelled"
+            : "Active";
 
       const admission: Admission = {
         id: uid("adm"),
@@ -1446,6 +1450,82 @@ export async function recordStudentFeePayment(input: {
   });
 }
 
+function validateClassSlotConflicts(
+  db: CrmDatabase,
+  input: {
+    students: Student[];
+    tutor: StaffMember;
+    classType: ClassType;
+    bookingDate: string;
+    timeSlot: string;
+    vehicleId?: string;
+    excludeBookingId?: string;
+  }
+): { ok: true; vehicle?: Vehicle } | { ok: false; error: string } {
+  const isActiveBooking = (b: ClassBooking) =>
+    b.id !== input.excludeBookingId &&
+    (b.status === "Scheduled" || b.status === "Rescheduled");
+
+  for (const student of input.students) {
+    const studentConflict = db.classBookings.find(
+      (b) =>
+        isActiveBooking(b) &&
+        b.bookingDate === input.bookingDate &&
+        b.studentId === student.id &&
+        doTimeSlotsOverlap(b.timeSlot, input.timeSlot)
+    );
+    if (studentConflict) {
+      return {
+        ok: false,
+        error: `Student conflict: ${student.fullName} is already scheduled on ${input.bookingDate} (${studentConflict.timeSlot}) for ${studentConflict.classType} #${studentConflict.sessionNumber}.`,
+      };
+    }
+  }
+
+  const tutorConflict = db.classBookings.find(
+    (b) =>
+      isActiveBooking(b) &&
+      b.bookingDate === input.bookingDate &&
+      b.tutorStaffId === input.tutor.id &&
+      doTimeSlotsOverlap(b.timeSlot, input.timeSlot) &&
+      (input.classType === "theory" ? b.classType !== "theory" : true)
+  );
+  if (tutorConflict) {
+    return {
+      ok: false,
+      error: `Tutor conflict: ${input.tutor.fullName} is already scheduled on ${input.bookingDate} (${tutorConflict.timeSlot}) with ${tutorConflict.studentName}.`,
+    };
+  }
+
+  let vehicle: Vehicle | undefined;
+  if (input.classType === "onroad" && input.vehicleId) {
+    vehicle = db.vehicles.find((v) => v.id === input.vehicleId);
+    if (vehicle) {
+      if (vehicle.status === "In service") {
+        return {
+          ok: false,
+          error: `Vehicle ${vehicle.registrationNumber} is currently marked In service.`,
+        };
+      }
+      const vehicleConflict = db.classBookings.find(
+        (b) =>
+          isActiveBooking(b) &&
+          b.bookingDate === input.bookingDate &&
+          b.vehicleId === vehicle!.id &&
+          doTimeSlotsOverlap(b.timeSlot, input.timeSlot)
+      );
+      if (vehicleConflict) {
+        return {
+          ok: false,
+          error: `Vehicle conflict: ${vehicle.registrationNumber} is already booked on ${input.bookingDate} (${vehicleConflict.timeSlot}).`,
+        };
+      }
+    }
+  }
+
+  return { ok: true, vehicle };
+}
+
 export async function createClassBookingsBatchRecord(input: {
   studentIds: string[];
   bookingDate: string;
@@ -1486,67 +1566,18 @@ export async function createClassBookingsBatchRecord(input: {
       return { ok: false, error: "One or more selected students are invalid." };
     }
 
-    // Student conflict check: each student can only be scheduled for one class per 1-hour slot
-    for (const student of students) {
-      const studentConflict = db.classBookings.find(
-        (b) =>
-          b.bookingDate === input.bookingDate &&
-          b.studentId === student.id &&
-          b.status === "Scheduled" &&
-          doTimeSlotsOverlap(b.timeSlot, input.timeSlot)
-      );
-      if (studentConflict) {
-        return {
-          ok: false,
-          error: `Student conflict: ${student.fullName} is already scheduled on ${input.bookingDate} (${studentConflict.timeSlot}) for ${studentConflict.classType} #${studentConflict.sessionNumber}.`,
-        };
-      }
+    const conflictCheck = validateClassSlotConflicts(db, {
+      students,
+      tutor,
+      classType: input.classType,
+      bookingDate: input.bookingDate,
+      timeSlot: input.timeSlot,
+      vehicleId: input.vehicleId,
+    });
+    if (!conflictCheck.ok) {
+      return conflictCheck;
     }
-
-    // Tutor conflict check:
-    // - Theory class allows multiple students with the same tutor in the same 1-hour slot
-    //   as long as the tutor is not already booked in a non-theory (onroad/simulator) class.
-    // - Onroad / simulator classes require exclusive tutor availability in that 1-hour slot.
-    const tutorConflict = db.classBookings.find(
-      (b) =>
-        b.bookingDate === input.bookingDate &&
-        b.tutorStaffId === tutor.id &&
-        b.status === "Scheduled" &&
-        doTimeSlotsOverlap(b.timeSlot, input.timeSlot) &&
-        (input.classType === "theory" ? b.classType !== "theory" : true)
-    );
-    if (tutorConflict) {
-      return {
-        ok: false,
-        error: `Tutor conflict: ${tutor.fullName} is already scheduled on ${input.bookingDate} (${tutorConflict.timeSlot}) with ${tutorConflict.studentName}.`,
-      };
-    }
-
-    let vehicle: Vehicle | undefined;
-    if (input.classType === "onroad" && input.vehicleId) {
-      vehicle = db.vehicles.find((v) => v.id === input.vehicleId);
-      if (vehicle) {
-        if (vehicle.status === "In service") {
-          return {
-            ok: false,
-            error: `Vehicle ${vehicle.registrationNumber} is currently marked In service.`,
-          };
-        }
-        const vehicleConflict = db.classBookings.find(
-          (b) =>
-            b.bookingDate === input.bookingDate &&
-            b.vehicleId === vehicle!.id &&
-            b.status === "Scheduled" &&
-            doTimeSlotsOverlap(b.timeSlot, input.timeSlot)
-        );
-        if (vehicleConflict) {
-          return {
-            ok: false,
-            error: `Vehicle conflict: ${vehicle.registrationNumber} is already booked on ${input.bookingDate} (${vehicleConflict.timeSlot}).`,
-          };
-        }
-      }
-    }
+    const vehicle = conflictCheck.vehicle;
 
     const createdBookings: ClassBooking[] = [];
     for (const student of students) {
@@ -1663,24 +1694,105 @@ function recalculateProgressForStudent(db: CrmDatabase, studentId: string) {
 export async function updateClassBookingStatusRecord(input: {
   bookingId: string;
   status: BookingStatus;
+  bookingDate?: string;
+  timeSlot?: string;
+  tutorStaffId?: string;
+  vehicleId?: string;
+  locationLabel?: string;
   remarks?: string;
   actorName: string;
   actorRole: UserRole;
-}): Promise<{ booking: ClassBooking; progress?: CourseProgress } | null> {
+}): Promise<
+  | { ok: true; booking?: ClassBooking; deletedBookingId?: string; progress?: CourseProgress }
+  | { ok: false; statusCode: number; error: string }
+> {
   return mutateDb((db) => {
     const booking = db.classBookings.find((b) => b.id === input.bookingId);
-    if (!booking) return null;
+    if (!booking) {
+      return { ok: false, statusCode: 404, error: "Booking not found." };
+    }
+
+    if (input.status === "Cancelled") {
+      db.classBookings = db.classBookings.filter((b) => b.id !== booking.id);
+      recalculateProgressForStudent(db, booking.studentId);
+      const progress = db.courseProgress.find((p) => p.studentId === booking.studentId);
+
+      addAudit(
+        db,
+        input.actorName,
+        input.actorRole,
+        "CANCEL_AND_DELETE_CLASS",
+        "class_booking",
+        booking.id,
+        `Cancelled & deleted ${booking.studentName}'s ${booking.classType} session (${booking.bookingDate} ${booking.timeSlot})`
+      );
+
+      return { ok: true, deletedBookingId: booking.id, progress };
+    }
 
     const prevStatus = booking.status;
-    booking.status = input.status;
-    if (input.remarks !== undefined) booking.remarks = input.remarks;
-    booking.history.push({
-      at: new Date().toISOString(),
-      by: input.actorName,
-      fromStatus: prevStatus,
-      toStatus: input.status,
-      note: input.remarks || `Status changed to ${input.status}`,
-    });
+    if (input.status === "Rescheduled") {
+      const nextDate = input.bookingDate || booking.bookingDate;
+      const nextSlot = input.timeSlot || booking.timeSlot;
+      const nextTutorId = input.tutorStaffId || booking.tutorStaffId;
+      const nextVehicleId =
+        booking.classType === "onroad"
+          ? input.vehicleId ?? booking.vehicleId
+          : undefined;
+
+      const tutor = db.staff.find((s) => s.id === nextTutorId);
+      if (!tutor) {
+        return { ok: false, statusCode: 400, error: "Invalid tutor selection." };
+      }
+      const student = db.students.find((s) => s.id === booking.studentId);
+      if (!student) {
+        return { ok: false, statusCode: 404, error: "Student not found." };
+      }
+
+      const conflictCheck = validateClassSlotConflicts(db, {
+        students: [student],
+        tutor,
+        classType: booking.classType,
+        bookingDate: nextDate,
+        timeSlot: nextSlot,
+        vehicleId: nextVehicleId,
+        excludeBookingId: booking.id,
+      });
+      if (!conflictCheck.ok) {
+        return { ok: false, statusCode: 409, error: conflictCheck.error };
+      }
+
+      const prevSlotDesc = `${booking.bookingDate} ${booking.timeSlot}`;
+      booking.bookingDate = nextDate;
+      booking.timeSlot = nextSlot;
+      booking.tutorStaffId = tutor.id;
+      booking.tutorName = tutor.fullName;
+      if (booking.classType === "onroad") {
+        booking.vehicleId = conflictCheck.vehicle?.id;
+        booking.vehicleLabel = conflictCheck.vehicle?.registrationNumber || "Vehicle";
+      } else if (input.locationLabel !== undefined && input.locationLabel.trim()) {
+        booking.vehicleLabel = input.locationLabel.trim();
+      }
+      booking.status = "Rescheduled";
+      if (input.remarks !== undefined) booking.remarks = input.remarks;
+      booking.history.push({
+        at: new Date().toISOString(),
+        by: input.actorName,
+        fromStatus: prevStatus,
+        toStatus: "Rescheduled",
+        note: `Rescheduled from ${prevSlotDesc} to ${nextDate} ${nextSlot}${input.remarks ? ` · ${input.remarks}` : ""}`,
+      });
+    } else {
+      booking.status = input.status;
+      if (input.remarks !== undefined) booking.remarks = input.remarks;
+      booking.history.push({
+        at: new Date().toISOString(),
+        by: input.actorName,
+        fromStatus: prevStatus,
+        toStatus: input.status,
+        note: input.remarks || `Status changed to ${input.status}`,
+      });
+    }
 
     // PRD rule: only Completed sessions count toward course progress
     recalculateProgressForStudent(db, booking.studentId);
@@ -1690,13 +1802,13 @@ export async function updateClassBookingStatusRecord(input: {
       db,
       input.actorName,
       input.actorRole,
-      "UPDATE_CLASS_STATUS",
+      input.status === "Rescheduled" ? "RESCHEDULE_CLASS" : "UPDATE_CLASS_STATUS",
       "class_booking",
       booking.id,
-      `${booking.studentName} ${booking.classType} session: ${prevStatus} -> ${input.status}`
+      `${booking.studentName} ${booking.classType} session: ${prevStatus} -> ${booking.status}`
     );
 
-    return { booking, progress };
+    return { ok: true, booking, progress };
   });
 }
 
@@ -2531,7 +2643,7 @@ export async function updateSettingsData(input: {
             status: "active",
             passwordHash:
               typeof input.userAccount.password === "string" &&
-              input.userAccount.password.length >= 4
+                input.userAccount.password.length >= 4
                 ? hashPassword(input.userAccount.password)
                 : undefined,
             lastLoginAt: "",

@@ -56,20 +56,32 @@ export function ClassesClient({
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
 
+  // Reschedule modal state
+  const [rescheduleBooking, setRescheduleBooking] = useState<ClassBooking | null>(null);
+  const [rescheduleDate, setRescheduleDate] = useState(today);
+  const [rescheduleSlot, setRescheduleSlot] = useState(TIME_SLOTS[0]);
+  const [rescheduleTutorId, setRescheduleTutorId] = useState("");
+  const [rescheduleVehicleId, setRescheduleVehicleId] = useState("");
+  const [rescheduleLocation, setRescheduleLocation] = useState("");
+  const [rescheduleRemarks, setRescheduleRemarks] = useState("");
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  const [rescheduling, setRescheduling] = useState(false);
+
   useEffect(() => {
     setBookings(initialBookings);
   }, [initialBookings]);
 
   useEffect(() => {
-    if (!scheduleOpen) return;
+    if (!scheduleOpen && !rescheduleBooking) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setScheduleOpen(false);
+        setRescheduleBooking(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [scheduleOpen]);
+  }, [scheduleOpen, rescheduleBooking]);
 
   // Booking form state
   const [studentId, setStudentId] = useState(students[0]?.id || "");
@@ -92,17 +104,22 @@ export function ClassesClient({
   const [bookError, setBookError] = useState<string | null>(null);
   const [bookToast, setBookToast] = useState<string | null>(null);
 
+  const isActiveBooking = (b: ClassBooking) =>
+    b.status === "Scheduled" || b.status === "Rescheduled";
+
   const findStudentSlotConflict = (
     targetStudentId: string,
     targetDate: string,
     targetSlot: string,
-    bookingList: ClassBooking[] = bookings
+    bookingList: ClassBooking[] = bookings,
+    excludeBookingId?: string
   ) =>
     bookingList.find(
       (b) =>
+        b.id !== excludeBookingId &&
         b.studentId === targetStudentId &&
         b.bookingDate === targetDate &&
-        b.status === "Scheduled" &&
+        isActiveBooking(b) &&
         doTimeSlotsOverlap(b.timeSlot, targetSlot)
     );
 
@@ -111,13 +128,15 @@ export function ClassesClient({
     targetDate: string,
     targetSlot: string,
     targetClassType: ClassType = classType,
-    bookingList: ClassBooking[] = bookings
+    bookingList: ClassBooking[] = bookings,
+    excludeBookingId?: string
   ) =>
     bookingList.find(
       (b) =>
+        b.id !== excludeBookingId &&
         b.tutorStaffId === targetTutorId &&
         b.bookingDate === targetDate &&
-        b.status === "Scheduled" &&
+        isActiveBooking(b) &&
         doTimeSlotsOverlap(b.timeSlot, targetSlot) &&
         (targetClassType === "theory" ? b.classType !== "theory" : true)
     );
@@ -126,14 +145,16 @@ export function ClassesClient({
     targetVehicleId: string,
     targetDate: string,
     targetSlot: string,
-    bookingList: ClassBooking[] = bookings
+    bookingList: ClassBooking[] = bookings,
+    excludeBookingId?: string
   ) =>
     bookingList.find(
       (b) =>
+        b.id !== excludeBookingId &&
         b.classType === "onroad" &&
         b.vehicleId === targetVehicleId &&
         b.bookingDate === targetDate &&
-        b.status === "Scheduled" &&
+        isActiveBooking(b) &&
         doTimeSlotsOverlap(b.timeSlot, targetSlot)
     );
 
@@ -147,7 +168,7 @@ export function ClassesClient({
       (b) =>
         b.tutorStaffId === targetTutorId &&
         b.bookingDate === targetDate &&
-        b.status === "Scheduled" &&
+        isActiveBooking(b) &&
         b.classType === "theory" &&
         doTimeSlotsOverlap(b.timeSlot, targetSlot)
     ).length;
@@ -269,11 +290,12 @@ export function ClassesClient({
     setScheduleOpen(true);
   }
 
-  const theoryCount = bookings.filter((b) => b.classType === "theory").length;
-  const simCount = bookings.filter((b) => b.classType === "simulator").length;
-  const onroadCount = bookings.filter((b) => b.classType === "onroad").length;
+  const activeBookings = bookings.filter((b) => b.status !== "Cancelled");
+  const theoryCount = activeBookings.filter((b) => b.classType === "theory").length;
+  const simCount = activeBookings.filter((b) => b.classType === "simulator").length;
+  const onroadCount = activeBookings.filter((b) => b.classType === "onroad").length;
 
-  const filtered = bookings
+  const filtered = activeBookings
     .filter((b) => {
       const q = search.trim().toLowerCase();
       const matchesQ =
@@ -378,15 +400,136 @@ export function ClassesClient({
     router.refresh();
   }
 
+  function openRescheduleModal(b: ClassBooking) {
+    setRescheduleBooking(b);
+    setRescheduleDate(b.bookingDate);
+    setRescheduleSlot(b.timeSlot);
+    setRescheduleTutorId(b.tutorStaffId || tutors[0]?.id || "");
+    setRescheduleVehicleId(
+      b.vehicleId || vehicles.find((v) => v.status === "Active")?.id || ""
+    );
+    setRescheduleLocation(
+      b.classType === "onroad" ? "" : b.vehicleLabel || "Classroom A"
+    );
+    setRescheduleRemarks(b.remarks || "");
+    setRescheduleError(null);
+  }
+
+  async function handleRescheduleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rescheduleBooking) return;
+    setRescheduleError(null);
+
+    const stuConflict = findStudentSlotConflict(
+      rescheduleBooking.studentId,
+      rescheduleDate,
+      rescheduleSlot,
+      bookings,
+      rescheduleBooking.id
+    );
+    if (stuConflict) {
+      setRescheduleError(
+        `Student conflict: ${rescheduleBooking.studentName} is already scheduled on ${formatDateDisplay(rescheduleDate)} (${stuConflict.timeSlot}).`
+      );
+      return;
+    }
+
+    const tutConflict = findTutorSlotConflict(
+      rescheduleTutorId,
+      rescheduleDate,
+      rescheduleSlot,
+      rescheduleBooking.classType,
+      bookings,
+      rescheduleBooking.id
+    );
+    if (tutConflict) {
+      setRescheduleError(
+        `Tutor conflict: Selected tutor is already scheduled on ${formatDateDisplay(rescheduleDate)} (${tutConflict.timeSlot}) with ${tutConflict.studentName}.`
+      );
+      return;
+    }
+
+    if (rescheduleBooking.classType === "onroad" && rescheduleVehicleId) {
+      const vehObj = vehicles.find((v) => v.id === rescheduleVehicleId);
+      if (vehObj?.status === "In service") {
+        setRescheduleError(
+          `Vehicle unavailable: ${vehObj.registrationNumber} is marked In service.`
+        );
+        return;
+      }
+      const vehConflict = findVehicleSlotConflict(
+        rescheduleVehicleId,
+        rescheduleDate,
+        rescheduleSlot,
+        bookings,
+        rescheduleBooking.id
+      );
+      if (vehConflict) {
+        setRescheduleError(
+          `Vehicle conflict: Selected vehicle is already booked on ${formatDateDisplay(rescheduleDate)} (${vehConflict.timeSlot}) with ${vehConflict.studentName}.`
+        );
+        return;
+      }
+    }
+
+    setRescheduling(true);
+    try {
+      const res = await fetch("/api/classes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: rescheduleBooking.id,
+          status: "Rescheduled",
+          bookingDate: rescheduleDate,
+          timeSlot: rescheduleSlot,
+          tutorStaffId: rescheduleTutorId,
+          vehicleId:
+            rescheduleBooking.classType === "onroad"
+              ? rescheduleVehicleId
+              : undefined,
+          locationLabel:
+            rescheduleBooking.classType === "onroad"
+              ? undefined
+              : rescheduleLocation,
+          remarks: rescheduleRemarks,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.booking) {
+        setRescheduleError(data.error || "Unable to reschedule class.");
+        return;
+      }
+      setBookings((prev) =>
+        prev.map((item) =>
+          item.id === rescheduleBooking.id ? data.booking : item
+        )
+      );
+      setBookToast(
+        `Rescheduled ${data.booking.studentName}'s ${data.booking.classType} slot to ${formatDateDisplay(data.booking.bookingDate)} (${data.booking.timeSlot}).`
+      );
+      setRescheduleBooking(null);
+      router.refresh();
+    } catch {
+      setRescheduleError("Network error while rescheduling class.");
+    } finally {
+      setRescheduling(false);
+    }
+  }
+
   async function handleUpdateStatus(bookingId: string, status: BookingStatus) {
     if (busyBookingId === bookingId) return;
-    const previousBooking = bookings.find((b) => b.id === bookingId);
-    if (!previousBooking || previousBooking.status === status) return;
+    const previousBookings = bookings;
+    const targetBooking = bookings.find((b) => b.id === bookingId);
+    if (!targetBooking || targetBooking.status === status) return;
     setStatusError(null);
     setBusyBookingId(bookingId);
-    setBookings((prev) =>
-      prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
-    );
+    if (status === "Cancelled") {
+      setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+    } else {
+      setBookings((prev) =>
+        prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
+      );
+    }
     try {
       const res = await fetch("/api/classes", {
         method: "PATCH",
@@ -394,26 +537,27 @@ export function ClassesClient({
         body: JSON.stringify({ bookingId, status }),
       });
       const data = await res.json();
-      if (res.ok && data.booking) {
-        setBookings((prev) =>
-          prev.map((b) => (b.id === bookingId ? data.booking : b))
-        );
-        setBookToast(
-          status === "Cancelled"
-            ? `Cancelled ${data.booking.studentName}'s ${data.booking.classType} slot (${data.booking.timeSlot}).`
-            : `Marked ${data.booking.studentName}'s ${data.booking.classType} session as ${status}.`
-        );
+      if (res.ok) {
+        if (status === "Cancelled" || data.deletedBookingId) {
+          setBookings((prev) => prev.filter((b) => b.id !== bookingId));
+          setBookToast(
+            `Cancelled & removed ${targetBooking.studentName}'s ${targetBooking.classType} slot (${targetBooking.timeSlot}).`
+          );
+        } else if (data.booking) {
+          setBookings((prev) =>
+            prev.map((b) => (b.id === bookingId ? data.booking : b))
+          );
+          setBookToast(
+            `Marked ${data.booking.studentName}'s ${data.booking.classType} session as ${status}.`
+          );
+        }
         router.refresh();
       } else {
-        setBookings((prev) =>
-          prev.map((b) => (b.id === bookingId ? previousBooking : b))
-        );
+        setBookings(previousBookings);
         setStatusError(data.error || "Unable to update class status.");
       }
     } catch {
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? previousBooking : b))
-      );
+      setBookings(previousBookings);
       setStatusError("Network error while updating class status.");
     } finally {
       setBusyBookingId(null);
@@ -577,7 +721,7 @@ export function ClassesClient({
             const slotBookings = bookings.filter(
               (b) =>
                 b.bookingDate === targetDate &&
-                b.status === "Scheduled" &&
+                isActiveBooking(b) &&
                 doTimeSlotsOverlap(b.timeSlot, slot)
             );
             const hasActive = slotBookings.length > 0;
@@ -759,7 +903,7 @@ export function ClassesClient({
                                     : "info"
                             }
                           />
-                          {b.status === "Scheduled" && (
+                          {(b.status === "Scheduled" || b.status === "Rescheduled") && (
                             <>
                               <button
                                 type="button"
@@ -769,12 +913,20 @@ export function ClassesClient({
                               >
                                 Complete
                               </button>
+                              <button
+                                type="button"
+                                disabled={busyBookingId === b.id}
+                                onClick={() => openRescheduleModal(b)}
+                                className="px-gutter-sm py-gutter-xs rounded border border-light-primary/40 bg-light-secondary-container/40 text-light-primary font-label text-label-sm hover:bg-light-secondary-container disabled:opacity-50 transition-colors"
+                              >
+                                Reschedule
+                              </button>
                               {user.role === "admin" && (
                                 <button
                                   type="button"
                                   disabled={busyBookingId === b.id}
                                   onClick={() => handleUpdateStatus(b.id, "Cancelled")}
-                                  className="px-gutter-xs py-gutter-xs rounded border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-50 transition-colors"
+                                  className="px-gutter-xs py-gutter-xs rounded border border-red-300 bg-red-50 text-red-800 font-label text-label-sm hover:bg-red-100 disabled:opacity-50 transition-colors"
                                 >
                                   Cancel
                                 </button>
@@ -1226,6 +1378,220 @@ export function ClassesClient({
           </div>
         </section>
       </div>
+      )}
+
+      {/* Reschedule Class Popup Modal */}
+      {rescheduleBooking && (
+        <div
+          className="animate-backdrop-fade fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-[1px] p-gutter-md"
+          onClick={() => setRescheduleBooking(null)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Reschedule class for ${rescheduleBooking.studentName}`}
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-pop w-full max-w-lg max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+          >
+            <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-start justify-between gap-gutter-sm shrink-0">
+              <div>
+                <h2 className="font-headline text-headline-sm text-white">
+                  Reschedule Class
+                </h2>
+                <p className="font-body text-body-sm text-white/85 capitalize">
+                  {rescheduleBooking.studentName} · {rescheduleBooking.classType} Class {String(rescheduleBooking.sessionNumber).padStart(2, "0")}/{String(rescheduleBooking.totalSessionsForType).padStart(2, "0")}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close reschedule popup"
+                onClick={() => setRescheduleBooking(null)}
+                className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-white/15 hover:bg-white/25 text-white transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+              </button>
+            </header>
+
+            <form onSubmit={handleRescheduleSubmit} className="p-gutter-lg overflow-y-auto flex-1 flex flex-col gap-gutter-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface">New date</span>
+                  <input
+                    type="date"
+                    required
+                    value={rescheduleDate}
+                    onChange={(e) => {
+                      setRescheduleDate(e.target.value);
+                      setRescheduleError(null);
+                    }}
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface">New time slot</span>
+                  <select
+                    value={rescheduleSlot}
+                    onChange={(e) => {
+                      setRescheduleSlot(e.target.value);
+                      setRescheduleError(null);
+                    }}
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                  >
+                    {TIME_SLOTS.map((slot) => {
+                      const sConf = findStudentSlotConflict(
+                        rescheduleBooking.studentId,
+                        rescheduleDate,
+                        slot,
+                        bookings,
+                        rescheduleBooking.id
+                      );
+                      const tConf = findTutorSlotConflict(
+                        rescheduleTutorId,
+                        rescheduleDate,
+                        slot,
+                        rescheduleBooking.classType,
+                        bookings,
+                        rescheduleBooking.id
+                      );
+                      const vConf =
+                        rescheduleBooking.classType === "onroad" && rescheduleVehicleId
+                          ? findVehicleSlotConflict(
+                              rescheduleVehicleId,
+                              rescheduleDate,
+                              slot,
+                              bookings,
+                              rescheduleBooking.id
+                            )
+                          : undefined;
+                      return (
+                        <option key={slot} value={slot} disabled={Boolean(sConf)}>
+                          {sConf
+                            ? `${slot} (Student already scheduled)`
+                            : tConf
+                              ? `${slot} (Selected tutor busy)`
+                              : vConf
+                                ? `${slot} (Selected vehicle booked)`
+                                : slot}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface">Tutor</span>
+                <select
+                  value={rescheduleTutorId}
+                  onChange={(e) => {
+                    setRescheduleTutorId(e.target.value);
+                    setRescheduleError(null);
+                  }}
+                  className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md text-light-on-surface"
+                >
+                  {tutors.map((t) => {
+                    const tBusy = findTutorSlotConflict(
+                      t.id,
+                      rescheduleDate,
+                      rescheduleSlot,
+                      rescheduleBooking.classType,
+                      bookings,
+                      rescheduleBooking.id
+                    );
+                    return (
+                      <option key={t.id} value={t.id} disabled={Boolean(tBusy)}>
+                        {tBusy ? `${t.fullName} (Already scheduled)` : t.fullName}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
+              {rescheduleBooking.classType === "onroad" ? (
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface">Training vehicle</span>
+                  <select
+                    value={rescheduleVehicleId}
+                    onChange={(e) => {
+                      setRescheduleVehicleId(e.target.value);
+                      setRescheduleError(null);
+                    }}
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm text-light-on-surface"
+                  >
+                    {vehicles.map((v) => {
+                      const vBusy = findVehicleSlotConflict(
+                        v.id,
+                        rescheduleDate,
+                        rescheduleSlot,
+                        bookings,
+                        rescheduleBooking.id
+                      );
+                      const inService = v.status === "In service";
+                      return (
+                        <option
+                          key={v.id}
+                          value={v.id}
+                          disabled={Boolean(vBusy) || inService}
+                        >
+                          {inService
+                            ? `${v.registrationNumber} · ${v.model} (In service)`
+                            : vBusy
+                              ? `${v.registrationNumber} · ${v.model} (Already booked)`
+                              : `${v.registrationNumber} · ${v.model} (${v.status})`}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              ) : (
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-light-on-surface">Room / Bay</span>
+                  <input
+                    type="text"
+                    value={rescheduleLocation}
+                    onChange={(e) => setRescheduleLocation(e.target.value)}
+                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
+                  />
+                </label>
+              )}
+
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-light-on-surface">Reschedule reason / remarks (optional)</span>
+                <input
+                  type="text"
+                  value={rescheduleRemarks}
+                  onChange={(e) => setRescheduleRemarks(e.target.value)}
+                  placeholder="Student requested new slot..."
+                  className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                />
+              </label>
+
+              {rescheduleError && (
+                <div role="alert" className="p-gutter-sm rounded bg-light-error-container text-light-on-error-container font-body text-body-sm">
+                  {rescheduleError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-gutter-xs pt-gutter-xs">
+                <button
+                  type="button"
+                  onClick={() => setRescheduleBooking(null)}
+                  className="px-gutter-md py-1.5 rounded border border-light-outline-variant font-label text-label-md text-light-on-surface"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={rescheduling}
+                  className="px-gutter-lg py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                >
+                  {rescheduling ? "Rescheduling..." : "Confirm Reschedule"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
     </CrmShell>
   );

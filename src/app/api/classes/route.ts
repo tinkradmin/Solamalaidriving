@@ -105,6 +105,11 @@ export async function PATCH(request: NextRequest) {
     const statusSchema = z.object({
       bookingId: z.string().min(1),
       status: z.enum(["Scheduled", "Completed", "Cancelled", "Rescheduled"]),
+      bookingDate: z.string().min(8).optional(),
+      timeSlot: z.string().min(3).optional(),
+      tutorStaffId: z.string().min(1).optional(),
+      vehicleId: z.string().optional(),
+      locationLabel: z.string().optional(),
       remarks: z.string().optional(),
     });
     const parsed = statusSchema.safeParse(body);
@@ -121,8 +126,11 @@ export async function PATCH(request: NextRequest) {
       actorRole: auth.user.role,
     });
 
-    if (!res) {
-      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
+    if (!res.ok) {
+      return NextResponse.json(
+        { error: res.error },
+        { status: res.statusCode }
+      );
     }
 
     revalidatePath("/classes");
@@ -132,7 +140,11 @@ export async function PATCH(request: NextRequest) {
     revalidatePath("/manager");
     revalidatePath("/reports");
 
-    return NextResponse.json(res);
+    return NextResponse.json({
+      booking: res.booking,
+      deletedBookingId: res.deletedBookingId,
+      progress: res.progress,
+    });
   } catch {
     return NextResponse.json({ error: "Failed to update class" }, { status: 500 });
   }
