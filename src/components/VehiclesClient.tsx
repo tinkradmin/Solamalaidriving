@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
 import { CameraPhotoPicker, UploadedFileState } from "@/components/CameraPhotoPicker";
 import { SessionUser } from "@/lib/auth/session";
@@ -49,6 +49,7 @@ export function VehiclesClient({
   const [bannerError, setBannerError] = useState<string | null>(null);
 
   // Running log form state
+  const [addLogOpen, setAddLogOpen] = useState(false);
   const [logVehicleId, setLogVehicleId] = useState(initialVehicles[0]?.id || "");
   const [logDriverId, setLogDriverId] = useState(
     initialTutors.find((d) => d.isTutor)?.id || initialTutors[0]?.id || ""
@@ -100,9 +101,40 @@ export function VehiclesClient({
     return status === "Present" || status === "Half day leave" || status === "Permission";
   }).length;
   const activeVehiclesCount = vehicles.filter((v) => v.status === "Active").length;
-  const todayKm = logs
-    .filter((l) => l.logDate === today)
-    .reduce((sum, l) => sum + l.distanceKm, 0);
+  const inServiceVehiclesCount = vehicles.filter((v) => v.status === "In service").length;
+  const rcUploadedCount = vehicles.filter((v) => Boolean(v.rcBookUrl)).length;
+  const photoUploadedCount = vehicles.filter((v) => Boolean(v.photoUrl)).length;
+  const todayLogs = logs.filter((l) => l.logDate === today);
+  const todayKm = todayLogs.reduce((sum, l) => sum + l.distanceKm, 0);
+  const totalLoggedKm = logs.reduce((sum, l) => sum + l.distanceKm, 0);
+
+  const leaveTutorsCount = todayAtt.filter(
+    (a) => normalizeAttendanceStatus(a.status) === "Leave"
+  ).length;
+  const halfDayTutorsCount = todayAtt.filter(
+    (a) => normalizeAttendanceStatus(a.status) === "Half day leave"
+  ).length;
+  const permissionTutorsCount = todayAtt.filter(
+    (a) => normalizeAttendanceStatus(a.status) === "Permission"
+  ).length;
+  const tutorPhotosCount = tutors.filter((t) => Boolean(t.photoUrl)).length;
+  const tutorDlUploadedCount = tutors.filter(
+    (t) => Boolean(t.drivingLicensePhotoUrl)
+  ).length;
+
+  useEffect(() => {
+    if (!addLogOpen && !addVehicleOpen && !addTutorOpen && !previewDoc) return;
+    function onKeyDown(ev: KeyboardEvent) {
+      if (ev.key === "Escape") {
+        setAddLogOpen(false);
+        setAddVehicleOpen(false);
+        setAddTutorOpen(false);
+        setPreviewDoc(null);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [addLogOpen, addVehicleOpen, addTutorOpen, previewDoc]);
 
   function onSelectLogVehicle(id: string) {
     setLogVehicleId(id);
@@ -146,7 +178,9 @@ export function VehiclesClient({
     setStartOdo(String(data.log.endOdometer));
     setEndOdo(String(data.log.endOdometer + 40));
     setRemarks("");
+    setAddLogOpen(false);
     setTripToast(`Trip distance (${data.log.distanceKm} km) recorded.`);
+    setBannerToast(`Recorded ${data.log.distanceKm} km trip for ${data.log.registrationNumber}.`);
   }
 
   async function handleChangeVehicleStatus(
@@ -499,26 +533,27 @@ export function VehiclesClient({
             : undefined
       }
     >
-      {/* Section Switcher Cards */}
-      <section aria-label="Vehicles and tutors navigation" className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md items-stretch">
+      {/* Section Switcher & Quick Action Cards */}
+      <section aria-label="Vehicles and tutors navigation" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md items-stretch">
         <button
           type="button"
           onClick={() => setActiveTab("vehicles")}
-          className={`h-full text-left bg-light-surface-container-lowest rounded-md p-gutter-md flex items-center gap-gutter-md transition-colors duration-state-change ${
+          style={{ animationDelay: "0ms" }}
+          className={`group animate-fade-slide-up h-full text-left bg-light-surface-container-lowest shadow-sm hover:shadow-md hover:-translate-y-1 active:scale-[0.99] rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-200 ${
             activeTab === "vehicles"
-              ? "border-2 border-light-primary"
+              ? "border-2 border-light-primary ring-2 ring-light-primary/15"
               : "border border-light-outline-variant hover:border-light-primary"
           }`}
         >
-          <span className="w-11 h-11 rounded bg-light-secondary-container text-light-primary flex items-center justify-center shrink-0">
+          <span className="w-11 h-11 rounded-md bg-light-secondary-container text-light-primary flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
             <span className="material-symbols-outlined text-[22px]" aria-hidden="true">directions_car</span>
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="font-headline text-label-lg text-light-on-surface tabular-nums">
               Vehicles ({vehicles.length})
             </p>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-              {activeVehiclesCount} active · {todayKm} km today
+              {activeVehiclesCount} active · {inServiceVehiclesCount} in service
             </p>
           </div>
         </button>
@@ -526,16 +561,17 @@ export function VehiclesClient({
         <button
           type="button"
           onClick={() => setActiveTab("tutors")}
-          className={`h-full text-left bg-light-surface-container-lowest rounded-md p-gutter-md flex items-center gap-gutter-md transition-colors duration-state-change ${
+          style={{ animationDelay: "50ms" }}
+          className={`group animate-fade-slide-up h-full text-left bg-light-surface-container-lowest shadow-sm hover:shadow-md hover:-translate-y-1 active:scale-[0.99] rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-200 ${
             activeTab === "tutors"
-              ? "border-2 border-light-primary"
+              ? "border-2 border-light-primary ring-2 ring-light-primary/15"
               : "border border-light-outline-variant hover:border-light-primary"
           }`}
         >
-          <span className="w-11 h-11 rounded bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+          <span className="w-11 h-11 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
             <span className="material-symbols-outlined text-[22px]" aria-hidden="true">badge</span>
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="font-headline text-label-lg text-light-on-surface tabular-nums">
               Tutors ({tutors.length})
             </p>
@@ -544,15 +580,53 @@ export function VehiclesClient({
             </p>
           </div>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("vehicles")}
+          style={{ animationDelay: "100ms" }}
+          className="group animate-fade-slide-up h-full text-left bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary shadow-sm hover:shadow-md hover:-translate-y-1 active:scale-[0.99] rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-200"
+        >
+          <span className="w-11 h-11 rounded-md bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">speed</span>
+          </span>
+          <div className="min-w-0">
+            <p className="font-headline text-label-lg text-light-on-surface tabular-nums">
+              {todayKm.toLocaleString("en-IN")} km today
+            </p>
+            <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              {todayLogs.length} trips today · {totalLoggedKm.toLocaleString("en-IN")} km total
+            </p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setTripError(null);
+            setTripToast(null);
+            setAddLogOpen(true);
+          }}
+          style={{ animationDelay: "150ms" }}
+          className="group animate-fade-slide-up h-full text-left bg-gradient-to-br from-[#0B2E59] to-[#174680] text-white shadow-sm hover:shadow-lg hover:-translate-y-1 active:scale-[0.99] rounded-md p-gutter-md flex items-center gap-gutter-md transition-all duration-200"
+        >
+          <span className="w-11 h-11 rounded-md bg-white/15 border border-white/20 text-white flex items-center justify-center shrink-0 group-hover:scale-110 transition-transform duration-200">
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">add_road</span>
+          </span>
+          <div className="min-w-0">
+            <p className="font-headline text-label-lg text-white">Add running entry</p>
+            <p className="font-body text-body-sm text-white/80">Log odometer &amp; driver trip</p>
+          </div>
+        </button>
       </section>
 
       {bannerToast && (
-        <div role="status" className="p-gutter-sm rounded bg-success-container text-on-success-container font-label text-label-md">
+        <div role="status" className="animate-fade-slide-up p-gutter-sm rounded bg-success-container text-on-success-container font-label text-label-md">
           {bannerToast}
         </div>
       )}
       {bannerError && (
-        <div role="alert" className="p-gutter-sm rounded bg-light-error-container text-light-on-error-container font-label text-label-md">
+        <div role="alert" className="animate-fade-slide-up p-gutter-sm rounded bg-light-error-container text-light-on-error-container font-label text-label-md">
           {bannerError}
         </div>
       )}
@@ -560,85 +634,169 @@ export function VehiclesClient({
       {/* ==================== VEHICLES TAB ==================== */}
       {activeTab === "vehicles" && (
         <>
-          {addVehicleOpen && canManageVehicles && (
-            <section className="bg-light-surface-container-lowest border border-light-primary rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-              <div className="flex items-center justify-between">
+          {/* Fleet Overview Summary Widgets */}
+          <section className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md items-stretch">
+            {/* Widget 1: Fleet Availability */}
+            <article
+              style={{ animationDelay: "180ms" }}
+              className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm hover:shadow-md transition-shadow duration-200 flex flex-col justify-between gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
                 <div>
-                  <h2 className="font-headline text-headline-sm text-light-on-surface">Add training vehicle</h2>
+                  <h3 className="font-headline text-label-lg text-light-on-surface">Fleet availability</h3>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    {canUploadVehicleRc
-                      ? "Upload vehicle photo and RC book alongside registration details"
-                      : "Upload vehicle photo alongside registration details"}
+                    Active training cars vs service bay
                   </p>
                 </div>
-                <button type="button" onClick={() => setAddVehicleOpen(false)} className="text-light-on-surface-variant">
-                  <span className="material-symbols-outlined text-[20px]">close</span>
-                </button>
+                <span className="w-9 h-9 rounded-md bg-light-secondary-container text-light-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">garage</span>
+                </span>
               </div>
-              <form onSubmit={handleAddVehicle} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-end">
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Registration no.</span>
-                  <input
-                    type="text"
-                    required
-                    value={newReg}
-                    onChange={(e) => setNewReg(e.target.value)}
-                    placeholder="TN 58 BT 3319"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
+              <div>
+                <div className="flex items-center justify-between font-label text-label-sm mb-1.5">
+                  <span className="text-emerald-700 tabular-nums">{activeVehiclesCount} Active</span>
+                  <span className="text-amber-700 tabular-nums">{inServiceVehiclesCount} In service</span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden flex">
+                  <div
+                    className="h-full bg-emerald-600 transition-all duration-500"
+                    style={{
+                      width: `${vehicles.length > 0 ? Math.round((activeVehiclesCount / vehicles.length) * 100) : 0}%`,
+                    }}
                   />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Model</span>
-                  <input
-                    type="text"
-                    required
-                    value={newModel}
-                    onChange={(e) => setNewModel(e.target.value)}
-                    placeholder="Maruti Alto"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
+                  <div
+                    className="h-full bg-amber-500 transition-all duration-500"
+                    style={{
+                      width: `${vehicles.length > 0 ? Math.round((inServiceVehiclesCount / vehicles.length) * 100) : 0}%`,
+                    }}
                   />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Current odometer (km)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={newOdo}
-                    onChange={(e) => setNewOdo(e.target.value)}
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
-                  />
-                </label>
-                <CameraPhotoPicker
-                  label="Vehicle photo"
-                  accept="image/*"
-                  value={newVehPhoto}
-                  onChange={setNewVehPhoto}
-                  defaultFacing="environment"
-                />
-                {canUploadVehicleRc && (
-                  <CameraPhotoPicker
-                    label="RC book (image / PDF)"
-                    accept="image/*,.pdf"
-                    value={newRcBook}
-                    onChange={setNewRcBook}
-                    defaultFacing="environment"
-                  />
-                )}
-                <button
-                  type="submit"
-                  className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container"
-                >
-                  Save vehicle
-                </button>
-              </form>
-            </section>
-          )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-gutter-xs pt-1 border-t border-light-outline-variant/60">
+                {(["all", "Active", "In service"] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-2.5 py-0.5 rounded-full font-label text-label-sm transition-colors ${
+                      statusFilter === st
+                        ? "bg-light-primary text-light-on-primary"
+                        : "bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container"
+                    }`}
+                  >
+                    {st === "all" ? `All (${vehicles.length})` : st}
+                  </button>
+                ))}
+              </div>
+            </article>
 
-          {/* Fleet + Running Logs Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
-            <div className="lg:col-span-8 flex flex-col gap-gutter-lg">
-              <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
+            {/* Widget 2: Photos & RC Book Compliance */}
+            <article
+              style={{ animationDelay: "220ms" }}
+              className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm hover:shadow-md transition-shadow duration-200 flex flex-col justify-between gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <div>
+                  <h3 className="font-headline text-label-lg text-light-on-surface">Photos &amp; RC records</h3>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Documentation coverage across fleet
+                  </p>
+                </div>
+                <span className="w-9 h-9 rounded-md bg-warning-container text-on-warning-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">description</span>
+                </span>
+              </div>
+              <div className="flex flex-col gap-2.5">
+                <div>
+                  <div className="flex items-center justify-between text-label-sm font-label mb-1">
+                    <span className="text-light-on-surface-variant">Vehicle photos uploaded</span>
+                    <span className="font-mono text-light-on-surface tabular-nums">
+                      {photoUploadedCount} / {vehicles.length}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#0B2E59] transition-all duration-500"
+                      style={{
+                        width: `${vehicles.length > 0 ? Math.round((photoUploadedCount / vehicles.length) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-label-sm font-label mb-1">
+                    <span className="text-light-on-surface-variant">RC books uploaded</span>
+                    <span className="font-mono text-light-on-surface tabular-nums">
+                      {rcUploadedCount} / {vehicles.length}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#01677C] transition-all duration-500"
+                      style={{
+                        width: `${vehicles.length > 0 ? Math.round((rcUploadedCount / vehicles.length) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            {/* Widget 3: Live Odometer Readings */}
+            <article
+              style={{ animationDelay: "260ms" }}
+              className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm hover:shadow-md transition-shadow duration-200 flex flex-col justify-between gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <div>
+                  <h3 className="font-headline text-label-lg text-light-on-surface">Odometer snapshot</h3>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Click a vehicle to filter its running logs
+                  </p>
+                </div>
+                <span className="w-9 h-9 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span>
+                </span>
+              </div>
+              {vehicles.length === 0 ? (
+                <p className="font-body text-body-sm text-light-on-surface-variant">No vehicles added yet.</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs max-h-28 overflow-y-auto pr-1">
+                  {vehicles.map((v) => {
+                    const selectedForLogs = vehicleFilter === v.id;
+                    return (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() =>
+                          setVehicleFilter(selectedForLogs ? "all" : v.id)
+                        }
+                        className={`text-left rounded p-gutter-xs border transition-colors ${
+                          selectedForLogs
+                            ? "border-light-primary bg-light-secondary-container/50"
+                            : "border-light-outline-variant/70 bg-light-surface-container-low hover:bg-light-surface-container"
+                        }`}
+                      >
+                        <p className="font-mono text-[12px] text-light-on-surface truncate">
+                          {v.registrationNumber}
+                        </p>
+                        <p className="font-mono text-[11px] text-light-primary tabular-nums">
+                          {v.currentOdometer.toLocaleString("en-IN")} km
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </article>
+          </section>
+
+          {/* Fleet + Running Logs Full-Width Stacked */}
+          <div className="flex flex-col gap-gutter-lg">
+            <section
+              style={{ animationDelay: "300ms" }}
+              className="animate-fade-slide-up w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden"
+            >
                 <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
                   <div>
                     <h2 className="font-headline text-headline-sm text-light-on-surface">
@@ -844,28 +1002,45 @@ export function VehiclesClient({
               </section>
 
               {/* Running Logs */}
-              <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
-                <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+              <section
+                style={{ animationDelay: "340ms" }}
+                className="animate-fade-slide-up w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden"
+              >
+                <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-low/40 flex flex-wrap items-center justify-between gap-gutter-sm">
                   <div>
                     <h2 className="font-headline text-headline-sm text-light-on-surface">Running logs</h2>
                     <p className="font-body text-body-sm text-light-on-surface-variant">
                       Total distance in view:{" "}
-                      <strong className="font-mono">
-                        {filteredLogs.reduce((s, l) => s + l.distanceKm, 0)} km
+                      <strong className="font-mono tabular-nums">
+                        {filteredLogs.reduce((s, l) => s + l.distanceKm, 0).toLocaleString("en-IN")} km
                       </strong>
                     </p>
                   </div>
-                  <select
-                    value={vehicleFilter}
-                    onChange={(e) => setVehicleFilter(e.target.value)}
-                    aria-label="Filter logs by vehicle"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm py-1"
-                  >
-                    <option value="all">All vehicles</option>
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>{v.registrationNumber}</option>
-                    ))}
-                  </select>
+                  <div className="flex flex-wrap items-center gap-gutter-xs">
+                    <select
+                      value={vehicleFilter}
+                      onChange={(e) => setVehicleFilter(e.target.value)}
+                      aria-label="Filter logs by vehicle"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-mono text-mono-sm py-1"
+                    >
+                      <option value="all">All vehicles</option>
+                      {vehicles.map((v) => (
+                        <option key={v.id} value={v.id}>{v.registrationNumber}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTripError(null);
+                        setTripToast(null);
+                        setAddLogOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">add</span>
+                      <span>Add running entry</span>
+                    </button>
+                  </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
@@ -878,243 +1053,525 @@ export function VehiclesClient({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant">
-                      {filteredLogs.map((l) => (
-                        <tr key={l.id} className="hover:bg-light-surface-container-low">
-                          <td className="px-gutter-md py-gutter-sm">
-                            <p className="font-mono text-mono-sm text-light-on-surface">{l.registrationNumber}</p>
-                            <p className="font-body text-body-sm text-light-on-surface-variant">
-                              {formatDateDisplay(l.logDate)} · {l.purpose}
-                            </p>
-                          </td>
-                          <td className="px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface">
-                            {l.driverName}
-                          </td>
-                          <td className="px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                            {l.startOdometer} → {l.endOdometer}
-                          </td>
-                          <td className="px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface text-right tabular-nums">
-                            {l.distanceKm} km
+                      {filteredLogs.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="px-gutter-lg py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant">
+                            No running logs recorded for this selection yet.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        filteredLogs.map((l) => (
+                          <tr key={l.id} className="hover:bg-light-surface-container-low transition-colors">
+                            <td className="px-gutter-md py-gutter-sm">
+                              <p className="font-mono text-mono-sm text-light-on-surface">{l.registrationNumber}</p>
+                              <p className="font-body text-body-sm text-light-on-surface-variant">
+                                {formatDateDisplay(l.logDate)} · {l.purpose}
+                              </p>
+                            </td>
+                            <td className="px-gutter-md py-gutter-sm font-body text-body-md text-light-on-surface">
+                              {l.driverName}
+                            </td>
+                            <td className="px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                              {l.startOdometer} → {l.endOdometer}
+                            </td>
+                            <td className="px-gutter-md py-gutter-sm font-mono text-mono-md text-light-on-surface text-right tabular-nums">
+                              {l.distanceKm} km
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
               </section>
-            </div>
+          </div>
 
-            {/* Right 4 Cols: Add Running Entry */}
-            <section className="lg:col-span-4 bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-              <header>
-                <h2 className="font-headline text-headline-sm text-light-on-surface">Add running entry</h2>
-                <p className="font-body text-body-sm text-light-on-surface-variant">
-                  Ending odometer must be greater than or equal to starting odometer
-                </p>
-              </header>
-
-              <form onSubmit={handleSaveLog} className="flex flex-col gap-gutter-sm">
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-light-on-surface">Vehicle</span>
-                  <select
-                    value={logVehicleId}
-                    onChange={(e) => onSelectLogVehicle(e.target.value)}
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md text-light-on-surface"
+          {/* Add Running Entry Popup Modal */}
+          {addLogOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-running-log-title"
+              className="animate-backdrop-fade fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-gutter-md"
+              onClick={() => setAddLogOpen(false)}
+            >
+              <section
+                onClick={(e) => e.stopPropagation()}
+                className="animate-modal-pop w-full max-w-lg max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+              >
+                <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-center justify-between gap-gutter-sm shrink-0">
+                  <div>
+                    <h2 id="add-running-log-title" className="font-headline text-headline-sm text-white">
+                      Add running entry
+                    </h2>
+                    <p className="font-body text-body-sm text-white/80">
+                      Ending odometer must be greater than or equal to starting odometer
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close running entry popup"
+                    onClick={() => setAddLogOpen(false)}
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
                   >
-                    {vehicles.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.registrationNumber} · {v.model}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                  </button>
+                </header>
 
-                <div className="grid grid-cols-2 gap-gutter-sm">
+                <form onSubmit={handleSaveLog} className="p-gutter-lg flex flex-col gap-gutter-sm overflow-y-auto">
                   <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-light-on-surface">Date</span>
-                    <input
-                      type="date"
-                      required
-                      value={logDate}
-                      onChange={(e) => setLogDate(e.target.value)}
-                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-light-on-surface">Tutor / Driver</span>
+                    <span className="font-label text-label-md text-light-on-surface">Vehicle</span>
                     <select
-                      value={logDriverId}
-                      onChange={(e) => setLogDriverId(e.target.value)}
-                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      value={logVehicleId}
+                      onChange={(e) => onSelectLogVehicle(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md text-light-on-surface"
                     >
-                      {tutors.map((d) => (
-                        <option key={d.id} value={d.id}>{d.fullName}</option>
+                      {vehicles.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.registrationNumber} · {v.model}
+                        </option>
                       ))}
                     </select>
                   </label>
-                </div>
 
-                <div className="grid grid-cols-2 gap-gutter-sm">
+                  <div className="grid grid-cols-2 gap-gutter-sm">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Date</span>
+                      <input
+                        type="date"
+                        required
+                        value={logDate}
+                        onChange={(e) => setLogDate(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Tutor / Driver</span>
+                      <select
+                        value={logDriverId}
+                        onChange={(e) => setLogDriverId(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      >
+                        {tutors.map((d) => (
+                          <option key={d.id} value={d.id}>{d.fullName}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-gutter-sm">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Starting odometer</span>
+                      <input
+                        type="number"
+                        required
+                        min={0}
+                        value={startOdo}
+                        onChange={(e) => setStartOdo(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md text-light-on-surface">Ending odometer</span>
+                      <input
+                        id="trip-end-odo"
+                        type="number"
+                        required
+                        min={0}
+                        value={endOdo}
+                        onChange={(e) => setEndOdo(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md tabular-nums"
+                      />
+                    </label>
+                  </div>
+
+                  <p className="font-mono text-mono-sm text-light-primary tabular-nums">
+                    Calculated distance:{" "}
+                    {Number(endOdo) >= Number(startOdo)
+                      ? `${Number(endOdo) - Number(startOdo)} km`
+                      : "Invalid (ending < starting)"}
+                  </p>
+
                   <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-light-on-surface">Starting odometer</span>
+                    <span className="font-label text-label-md text-light-on-surface">Purpose</span>
                     <input
-                      type="number"
+                      type="text"
                       required
-                      min={0}
-                      value={startOdo}
-                      onChange={(e) => setStartOdo(e.target.value)}
-                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md tabular-nums"
+                      value={purpose}
+                      onChange={(e) => setPurpose(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
                     />
                   </label>
-                  <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-light-on-surface">Ending odometer</span>
-                    <input
-                      id="trip-end-odo"
-                      type="number"
-                      required
-                      min={0}
-                      value={endOdo}
-                      onChange={(e) => setEndOdo(e.target.value)}
-                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md tabular-nums"
-                    />
-                  </label>
-                </div>
 
-                <p className="font-mono text-mono-sm text-light-primary tabular-nums">
-                  Calculated distance:{" "}
-                  {Number(endOdo) >= Number(startOdo)
-                    ? `${Number(endOdo) - Number(startOdo)} km`
-                    : "Invalid (ending < starting)"}
-                </p>
-
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-light-on-surface">Purpose</span>
                   <input
                     type="text"
-                    required
-                    value={purpose}
-                    onChange={(e) => setPurpose(e.target.value)}
+                    value={remarks}
+                    onChange={(e) => setRemarks(e.target.value)}
+                    placeholder="Remarks / service notes"
                     className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
                   />
-                </label>
 
-                <input
-                  type="text"
-                  value={remarks}
-                  onChange={(e) => setRemarks(e.target.value)}
-                  placeholder="Remarks / service notes"
-                  className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
-                />
+                  <button
+                    type="submit"
+                    className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                  >
+                    Save trip log
+                  </button>
 
-                <button
-                  type="submit"
-                  className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
-                >
-                  Save trip log
-                </button>
+                  {tripError && <p role="alert" className="font-label text-label-md text-light-error">{tripError}</p>}
+                  {tripToast && <p role="status" className="font-label text-label-md text-success">{tripToast}</p>}
+                </form>
+              </section>
+            </div>
+          )}
 
-                {tripError && <p role="alert" className="font-label text-label-md text-light-error">{tripError}</p>}
-                {tripToast && <p role="status" className="font-label text-label-md text-success">{tripToast}</p>}
-              </form>
-            </section>
-          </div>
+          {/* Add Training Vehicle Popup Modal */}
+          {addVehicleOpen && canManageVehicles && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-vehicle-title"
+              className="animate-backdrop-fade fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-gutter-md"
+              onClick={() => setAddVehicleOpen(false)}
+            >
+              <section
+                onClick={(e) => e.stopPropagation()}
+                className="animate-modal-pop w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+              >
+                <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-center justify-between gap-gutter-sm shrink-0">
+                  <div>
+                    <h2 id="add-vehicle-title" className="font-headline text-headline-sm text-white">
+                      Add training vehicle
+                    </h2>
+                    <p className="font-body text-body-sm text-white/80">
+                      {canUploadVehicleRc
+                        ? "Upload vehicle photo and RC book alongside registration details"
+                        : "Upload vehicle photo alongside registration details"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close add vehicle popup"
+                    onClick={() => setAddVehicleOpen(false)}
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                  </button>
+                </header>
+                <form onSubmit={handleAddVehicle} className="p-gutter-lg grid grid-cols-1 sm:grid-cols-2 gap-gutter-md items-end overflow-y-auto">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Registration no.</span>
+                    <input
+                      type="text"
+                      required
+                      value={newReg}
+                      onChange={(e) => setNewReg(e.target.value)}
+                      placeholder="TN 58 BT 3319"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Model</span>
+                    <input
+                      type="text"
+                      required
+                      value={newModel}
+                      onChange={(e) => setNewModel(e.target.value)}
+                      placeholder="Maruti Alto"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs sm:col-span-2">
+                    <span className="font-label text-label-md">Current odometer (km)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={newOdo}
+                      onChange={(e) => setNewOdo(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
+                    />
+                  </label>
+                  <CameraPhotoPicker
+                    label="Vehicle photo"
+                    accept="image/*"
+                    value={newVehPhoto}
+                    onChange={setNewVehPhoto}
+                    defaultFacing="environment"
+                  />
+                  {canUploadVehicleRc && (
+                    <CameraPhotoPicker
+                      label="RC book (image / PDF)"
+                      accept="image/*,.pdf"
+                      value={newRcBook}
+                      onChange={setNewRcBook}
+                      defaultFacing="environment"
+                    />
+                  )}
+                  <div className="sm:col-span-2 flex justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+                    <button
+                      type="button"
+                      onClick={() => setAddVehicleOpen(false)}
+                      className="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-md"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-gutter-lg py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container"
+                    >
+                      Save vehicle
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          )}
         </>
       )}
 
       {/* ==================== TUTORS & ATTENDANCE TAB ==================== */}
       {activeTab === "tutors" && (
         <div className="flex flex-col gap-gutter-lg">
-          {addTutorOpen && canManageTutors && (
-            <section className="bg-light-surface-container-lowest border border-light-primary rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-              <div className="flex items-center justify-between">
+          {/* Tutors & Attendance Overview Widgets */}
+          <section className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md items-stretch">
+            <article
+              style={{ animationDelay: "180ms" }}
+              className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm hover:shadow-md transition-shadow duration-200 flex flex-col justify-between gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
                 <div>
-                  <h2 className="font-headline text-headline-sm text-light-on-surface">Add tutor</h2>
+                  <h3 className="font-headline text-label-lg text-light-on-surface">Today&apos;s attendance</h3>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    Capture tutor profile, tutor photo, driving license number &amp; driving license photo
+                    {formatDateDisplay(today)} instructor availability
                   </p>
                 </div>
-                <button type="button" onClick={() => setAddTutorOpen(false)} className="text-light-on-surface-variant">
-                  <span className="material-symbols-outlined text-[20px]">close</span>
-                </button>
+                <span className="w-9 h-9 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">fact_check</span>
+                </span>
               </div>
-              <form onSubmit={handleAddTutor} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md items-end">
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Tutor name</span>
-                  <input
-                    type="text"
-                    required
-                    value={tutorName}
-                    onChange={(e) => setTutorName(e.target.value)}
-                    placeholder="Full name"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
-                  />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Role / Specialty</span>
-                  <input
-                    type="text"
-                    required
-                    value={tutorDesignation}
-                    onChange={(e) => setTutorDesignation(e.target.value)}
-                    placeholder="Senior Instructor"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
-                  />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Mobile number</span>
-                  <input
-                    type="tel"
-                    required
-                    value={tutorMobile}
-                    onChange={(e) => setTutorMobile(e.target.value)}
-                    placeholder="10-digit mobile"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
-                  />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Address</span>
-                  <input
-                    type="text"
-                    value={tutorAddress}
-                    onChange={(e) => setTutorAddress(e.target.value)}
-                    placeholder="Residential address"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
-                  />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Driving license number</span>
-                  <input
-                    type="text"
-                    value={tutorDlNumber}
-                    onChange={(e) => setTutorDlNumber(e.target.value)}
-                    placeholder="TN58 20180004120"
-                    className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
-                  />
-                </label>
-                <CameraPhotoPicker
-                  label="Tutor photo"
-                  accept="image/*"
-                  value={tutorPhoto}
-                  onChange={setTutorPhoto}
-                  defaultFacing="user"
-                />
-                <CameraPhotoPicker
-                  label="Driving license photo"
-                  accept="image/*,.pdf"
-                  value={tutorDlPhoto}
-                  onChange={setTutorDlPhoto}
-                  defaultFacing="environment"
-                />
+              <div className="grid grid-cols-4 gap-gutter-xs text-center">
+                <div className="rounded bg-emerald-50/70 p-gutter-xs border border-emerald-200/80">
+                  <p className="font-mono text-label-lg text-emerald-800 tabular-nums">{presentTutorsCount}</p>
+                  <p className="font-label text-[11px] text-emerald-700">Present</p>
+                </div>
+                <div className="rounded bg-sky-50/70 p-gutter-xs border border-sky-200/80">
+                  <p className="font-mono text-label-lg text-sky-800 tabular-nums">{halfDayTutorsCount}</p>
+                  <p className="font-label text-[11px] text-sky-700">Half day</p>
+                </div>
+                <div className="rounded bg-light-tertiary-container/50 p-gutter-xs border border-light-outline-variant/60">
+                  <p className="font-mono text-label-lg text-light-on-surface tabular-nums">{permissionTutorsCount}</p>
+                  <p className="font-label text-[11px] text-light-on-surface-variant">Permission</p>
+                </div>
+                <div className="rounded bg-amber-50/70 p-gutter-xs border border-amber-200/80">
+                  <p className="font-mono text-label-lg text-amber-800 tabular-nums">{leaveTutorsCount}</p>
+                  <p className="font-label text-[11px] text-amber-700">Leave</p>
+                </div>
+              </div>
+            </article>
+
+            <article
+              style={{ animationDelay: "220ms" }}
+              className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm hover:shadow-md transition-shadow duration-200 flex flex-col justify-between gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <div>
+                  <h3 className="font-headline text-label-lg text-light-on-surface">Tutor DL &amp; photos</h3>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Instructor verification documents
+                  </p>
+                </div>
+                <span className="w-9 h-9 rounded-md bg-light-secondary-container text-light-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+                </span>
+              </div>
+              <div className="flex flex-col gap-2.5">
+                <div>
+                  <div className="flex items-center justify-between text-label-sm font-label mb-1">
+                    <span className="text-light-on-surface-variant">Profile photos</span>
+                    <span className="font-mono text-light-on-surface tabular-nums">
+                      {tutorPhotosCount} / {tutors.length}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#0B2E59] transition-all duration-500"
+                      style={{
+                        width: `${tutors.length > 0 ? Math.round((tutorPhotosCount / tutors.length) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-label-sm font-label mb-1">
+                    <span className="text-light-on-surface-variant">Driving licence scans</span>
+                    <span className="font-mono text-light-on-surface tabular-nums">
+                      {tutorDlUploadedCount} / {tutors.length}
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-light-surface-container overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 transition-all duration-500"
+                      style={{
+                        width: `${tutors.length > 0 ? Math.round((tutorDlUploadedCount / tutors.length) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article
+              style={{ animationDelay: "260ms" }}
+              className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm hover:shadow-md transition-shadow duration-200 flex flex-col justify-between gap-gutter-sm"
+            >
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <div>
+                  <h3 className="font-headline text-label-lg text-light-on-surface">Instructor roster</h3>
+                  <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                    {filteredTutors.length} of {tutors.length} tutors in view
+                  </p>
+                </div>
+                <span className="w-9 h-9 rounded-md bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">groups</span>
+                </span>
+              </div>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Update daily attendance directly in the table below or upload driving licence scans.
+              </p>
+              {canManageTutors && (
                 <button
-                  type="submit"
-                  className="sm:col-span-2 lg:col-span-3 justify-self-start px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container"
+                  type="button"
+                  onClick={() => setAddTutorOpen(true)}
+                  className="self-start inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container transition-colors"
                 >
-                  Save tutor
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+                  <span>Add new tutor</span>
                 </button>
-              </form>
-            </section>
+              )}
+            </article>
+          </section>
+
+          {addTutorOpen && canManageTutors && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-tutor-title"
+              className="animate-backdrop-fade fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-gutter-md"
+              onClick={() => setAddTutorOpen(false)}
+            >
+              <section
+                onClick={(e) => e.stopPropagation()}
+                className="animate-modal-pop w-full max-w-2xl max-h-[90vh] bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl overflow-hidden flex flex-col"
+              >
+                <header className="bg-gradient-to-r from-[#0B2E59] to-[#174680] text-white p-gutter-lg flex items-center justify-between gap-gutter-sm shrink-0">
+                  <div>
+                    <h2 id="add-tutor-title" className="font-headline text-headline-sm text-white">Add tutor</h2>
+                    <p className="font-body text-body-sm text-white/80">
+                      Capture tutor profile, tutor photo, driving license number &amp; driving license photo
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close add tutor popup"
+                    onClick={() => setAddTutorOpen(false)}
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                  </button>
+                </header>
+                <form onSubmit={handleAddTutor} className="p-gutter-lg grid grid-cols-1 sm:grid-cols-2 gap-gutter-md items-end overflow-y-auto">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Tutor name</span>
+                    <input
+                      type="text"
+                      required
+                      value={tutorName}
+                      onChange={(e) => setTutorName(e.target.value)}
+                      placeholder="Full name"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Role / Specialty</span>
+                    <input
+                      type="text"
+                      required
+                      value={tutorDesignation}
+                      onChange={(e) => setTutorDesignation(e.target.value)}
+                      placeholder="Senior Instructor"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Mobile number</span>
+                    <input
+                      type="tel"
+                      required
+                      value={tutorMobile}
+                      onChange={(e) => setTutorMobile(e.target.value)}
+                      placeholder="10-digit mobile"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Driving license number</span>
+                    <input
+                      type="text"
+                      value={tutorDlNumber}
+                      onChange={(e) => setTutorDlNumber(e.target.value)}
+                      placeholder="TN58 20180004120"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs sm:col-span-2">
+                    <span className="font-label text-label-md">Address</span>
+                    <input
+                      type="text"
+                      value={tutorAddress}
+                      onChange={(e) => setTutorAddress(e.target.value)}
+                      placeholder="Residential address"
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md"
+                    />
+                  </label>
+                  <CameraPhotoPicker
+                    label="Tutor photo"
+                    accept="image/*"
+                    value={tutorPhoto}
+                    onChange={setTutorPhoto}
+                    defaultFacing="user"
+                  />
+                  <CameraPhotoPicker
+                    label="Driving license photo"
+                    accept="image/*,.pdf"
+                    value={tutorDlPhoto}
+                    onChange={setTutorDlPhoto}
+                    defaultFacing="environment"
+                  />
+                  <div className="sm:col-span-2 flex justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+                    <button
+                      type="button"
+                      onClick={() => setAddTutorOpen(false)}
+                      className="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-md"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-gutter-lg py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container"
+                    >
+                      Save tutor
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </div>
           )}
 
-          <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md overflow-hidden">
+          <section
+            style={{ animationDelay: "300ms" }}
+            className="animate-fade-slide-up bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden"
+          >
             <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
               <div>
                 <h2 className="font-headline text-headline-sm text-light-on-surface">
@@ -1332,11 +1789,11 @@ export function VehiclesClient({
       {/* Lightbox Modal for Viewing Uploaded Photos / RC / DL */}
       {previewDoc && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-gutter-lg"
+          className="animate-backdrop-fade fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-gutter-lg"
           onClick={() => setPreviewDoc(null)}
         >
           <div
-            className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md max-w-2xl w-full p-gutter-lg flex flex-col gap-gutter-md"
+            className="animate-modal-pop bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-2xl max-w-2xl w-full p-gutter-lg flex flex-col gap-gutter-md"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-gutter-sm">
