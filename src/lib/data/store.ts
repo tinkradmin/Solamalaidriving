@@ -1336,6 +1336,50 @@ export async function updateStudentDetailsRecord(input: {
   });
 }
 
+export async function deleteStudentDetailsRecord(input: {
+  studentId: string;
+  actorName: string;
+  actorRole: UserRole;
+}): Promise<{ ok: true; studentId: string; fullName: string } | { ok: false; error: string }> {
+  return mutateDb((db) => {
+    const stu = db.students.find((s) => s.id === input.studentId);
+    if (!stu) {
+      return { ok: false, error: "Student not found." };
+    }
+
+    const removedPaymentIds = new Set(
+      db.feePayments.filter((p) => p.studentId === stu.id).map((p) => p.id)
+    );
+
+    db.students = db.students.filter((s) => s.id !== stu.id);
+    db.admissions = db.admissions.filter((a) => a.studentId !== stu.id);
+    db.feePayments = db.feePayments.filter((p) => p.studentId !== stu.id);
+    db.incomeExpenses = db.incomeExpenses.filter(
+      (entry) => !(entry.feePaymentId && removedPaymentIds.has(entry.feePaymentId))
+    );
+    db.courseProgress = db.courseProgress.filter((p) => p.studentId !== stu.id);
+    db.classBookings = db.classBookings.filter((b) => b.studentId !== stu.id);
+    db.documents = db.documents.filter((d) => d.studentId !== stu.id);
+    db.followUps.forEach((f) => {
+      if (f.studentId === stu.id) {
+        f.studentId = undefined;
+      }
+    });
+
+    addAudit(
+      db,
+      input.actorName,
+      input.actorRole,
+      "DELETE_STUDENT",
+      "student",
+      stu.id,
+      `Deleted student ${stu.fullName} (${stu.registerNumber}) and linked admission/fee/class records`
+    );
+
+    return { ok: true, studentId: stu.id, fullName: stu.fullName };
+  });
+}
+
 export async function recordStudentFeePayment(input: {
   studentId: string;
   amount: number;

@@ -103,6 +103,10 @@ export function AdmissionsClient({
   );
   const [editError, setEditError] = useState<string | null>(null);
   const [editToast, setEditToast] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingStudent, setDeletingStudent] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteToast, setDeleteToast] = useState<string | null>(null);
 
   function selectStudent(stu: Student) {
     setSelectedStudentId(stu.id);
@@ -113,6 +117,9 @@ export function AdmissionsClient({
     setEditOpen(false);
     setEditError(null);
     setEditToast(null);
+    setDeleteConfirmOpen(false);
+    setDeleteError(null);
+    setDeleteToast(null);
   }
 
   function openEditStudent(stu: Student) {
@@ -123,7 +130,39 @@ export function AdmissionsClient({
     setEditStatus(stu.status);
     setEditError(null);
     setEditToast(null);
+    setDeleteConfirmOpen(false);
     setEditOpen(true);
+  }
+
+  async function handleDeleteSelectedStudent() {
+    if (!selectedStudent) return;
+    const targetId = selectedStudent.id;
+    const targetName = selectedStudent.fullName;
+    setDeletingStudent(true);
+    setDeleteError(null);
+    try {
+      const res = await fetch(
+        `/api/admissions?studentId=${encodeURIComponent(targetId)}`,
+        { method: "DELETE" }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setDeleteError(data.error || "Unable to delete student");
+        return;
+      }
+      const nextStudents = students.filter((s) => s.id !== targetId);
+      setStudents(nextStudents);
+      setAdmissions((prev) => prev.filter((a) => a.studentId !== targetId));
+      setPayments((prev) => prev.filter((p) => p.studentId !== targetId));
+      setSelectedStudentId(nextStudents[0]?.id || "");
+      setDeleteConfirmOpen(false);
+      setEditOpen(false);
+      setDeleteToast(`Deleted student ${targetName}.`);
+    } catch {
+      setDeleteError("Network error while deleting student.");
+    } finally {
+      setDeletingStudent(false);
+    }
   }
 
   async function handleSaveStudentEdit(e: React.FormEvent) {
@@ -305,6 +344,14 @@ export function AdmissionsClient({
       </section>
 
       {/* Master-Detail Workspace */}
+      {deleteToast && (
+        <p
+          role="status"
+          className="rounded border border-emerald-300 bg-emerald-50 px-gutter-md py-gutter-sm font-label text-label-md text-emerald-900"
+        >
+          {deleteToast}
+        </p>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
         <section className="lg:col-span-7 bg-light-surface-container-lowest border border-light-outline-variant rounded-md shadow-sm overflow-hidden">
           <div className="px-gutter-lg py-gutter-md border-b border-light-outline-variant bg-light-surface-container-low/50 flex flex-wrap items-center justify-between gap-gutter-sm">
@@ -427,7 +474,7 @@ export function AdmissionsClient({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-gutter-xs shrink-0">
+              <div className="flex flex-wrap items-center justify-end gap-gutter-xs shrink-0">
                 <button
                   type="button"
                   onClick={() =>
@@ -437,6 +484,18 @@ export function AdmissionsClient({
                 >
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
                   <span>{editOpen ? "Close" : "Edit"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditOpen(false);
+                    setDeleteError(null);
+                    setDeleteConfirmOpen((prev) => !prev);
+                  }}
+                  className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-red-300/60 bg-red-500/80 font-label text-label-sm text-white hover:bg-red-600"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">delete</span>
+                  <span>Delete</span>
                 </button>
                 <StatusBadge
                   label={
@@ -449,6 +508,39 @@ export function AdmissionsClient({
               </div>
             </header>
             <div className="p-gutter-lg flex flex-col gap-gutter-md">
+
+            {deleteConfirmOpen && (
+              <div className="border border-red-300 rounded p-gutter-md bg-red-50/80 flex flex-col gap-gutter-sm">
+                <p className="font-headline text-label-lg text-red-900">
+                  Delete {selectedStudent.fullName}?
+                </p>
+                <p className="font-body text-body-sm text-red-800">
+                  This permanently deletes this student&apos;s profile, admission, fee receipts, class schedule, and LLR/DL progress.
+                </p>
+                {deleteError && (
+                  <p role="alert" className="font-label text-label-sm text-light-error">
+                    {deleteError}
+                  </p>
+                )}
+                <div className="flex items-center justify-end gap-gutter-xs">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteConfirmOpen(false)}
+                    className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-white font-label text-label-sm text-light-on-surface"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingStudent}
+                    onClick={handleDeleteSelectedStudent}
+                    className="px-gutter-md py-1 rounded bg-red-600 text-white font-label text-label-sm hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {deletingStudent ? "Deleting..." : "Confirm delete"}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {editToast && (
               <p role="status" className="font-label text-label-md text-success">

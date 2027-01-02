@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireApiPermission } from "@/lib/auth/session";
-import { createStudentAdmission, readDb, updateStudentDetailsRecord } from "@/lib/data/store";
+import {
+  createStudentAdmission,
+  deleteStudentDetailsRecord,
+  readDb,
+  updateStudentDetailsRecord,
+} from "@/lib/data/store";
 import { isValidIndianMobile } from "@/lib/format";
 
 const admitSchema = z.object({
@@ -124,6 +130,46 @@ export async function PATCH(request: NextRequest) {
   } catch {
     return NextResponse.json(
       { error: "Failed to update student details" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  const auth = await requireApiPermission("admissions:edit");
+  if (!auth.ok) return auth.response;
+
+  try {
+    let studentId = request.nextUrl.searchParams.get("studentId")?.trim() || "";
+    if (!studentId) {
+      const body = await request.json().catch(() => ({}));
+      studentId = String(body?.studentId || "").trim();
+    }
+    if (!studentId) {
+      return NextResponse.json({ error: "studentId is required" }, { status: 400 });
+    }
+
+    const res = await deleteStudentDetailsRecord({
+      studentId,
+      actorName: auth.user.fullName,
+      actorRole: auth.user.role,
+    });
+    if (!res.ok) {
+      return NextResponse.json({ error: res.error }, { status: 404 });
+    }
+
+    revalidatePath("/admissions");
+    revalidatePath("/tracking");
+    revalidatePath("/classes");
+    revalidatePath("/finance");
+    revalidatePath("/dashboard");
+    revalidatePath("/manager");
+    revalidatePath("/reports");
+
+    return NextResponse.json({ ok: true, deletedStudentId: res.studentId });
+  } catch {
+    return NextResponse.json(
+      { error: "Failed to delete student" },
       { status: 500 }
     );
   }
