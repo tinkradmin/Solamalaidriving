@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isValidIndianMobile } from "@/lib/format";
@@ -41,6 +42,10 @@ export async function POST(request: NextRequest) {
       actorName: "Public Visitor",
       actorRole: "public",
     });
+
+    revalidatePath("/enquiries");
+    revalidatePath("/dashboard");
+    revalidatePath("/manager");
 
     return NextResponse.json(
       {
