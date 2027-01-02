@@ -324,10 +324,6 @@ function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
     db.vehiclesClearedV1 = true;
     dirty = true;
   }
-  if (db.classBookings.some((b) => b.status === "Cancelled")) {
-    db.classBookings = db.classBookings.filter((b) => b.status !== "Cancelled");
-    dirty = true;
-  }
   if (syncEnquiryFollowUpCycle(db, today)) {
     dirty = true;
   }
@@ -1719,24 +1715,6 @@ export async function updateClassBookingStatusRecord(input: {
     const booking = db.classBookings.find((b) => b.id === input.bookingId);
     if (!booking) {
       return { ok: false, statusCode: 404, error: "Booking not found." };
-    }
-
-    if (input.status === "Cancelled") {
-      db.classBookings = db.classBookings.filter((b) => b.id !== booking.id);
-      recalculateProgressForStudent(db, booking.studentId);
-      const progress = db.courseProgress.find((p) => p.studentId === booking.studentId);
-
-      addAudit(
-        db,
-        input.actorName,
-        input.actorRole,
-        "CANCEL_AND_DELETE_CLASS",
-        "class_booking",
-        booking.id,
-        `Cancelled & deleted ${booking.studentName}'s ${booking.classType} session (${booking.bookingDate} ${booking.timeSlot})`
-      );
-
-      return { ok: true, deletedBookingId: booking.id, progress };
     }
 
     const prevStatus = booking.status;

@@ -290,12 +290,11 @@ export function ClassesClient({
     setScheduleOpen(true);
   }
 
-  const activeBookings = bookings.filter((b) => b.status !== "Cancelled");
-  const theoryCount = activeBookings.filter((b) => b.classType === "theory").length;
-  const simCount = activeBookings.filter((b) => b.classType === "simulator").length;
-  const onroadCount = activeBookings.filter((b) => b.classType === "onroad").length;
+  const theoryCount = bookings.filter((b) => b.classType === "theory").length;
+  const simCount = bookings.filter((b) => b.classType === "simulator").length;
+  const onroadCount = bookings.filter((b) => b.classType === "onroad").length;
 
-  const filtered = activeBookings
+  const filtered = bookings
     .filter((b) => {
       const q = search.trim().toLowerCase();
       const matchesQ =
@@ -523,13 +522,9 @@ export function ClassesClient({
     if (!targetBooking || targetBooking.status === status) return;
     setStatusError(null);
     setBusyBookingId(bookingId);
-    if (status === "Cancelled") {
-      setBookings((prev) => prev.filter((b) => b.id !== bookingId));
-    } else {
-      setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
-      );
-    }
+    setBookings((prev) =>
+      prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
+    );
     try {
       const res = await fetch("/api/classes", {
         method: "PATCH",
@@ -537,20 +532,15 @@ export function ClassesClient({
         body: JSON.stringify({ bookingId, status }),
       });
       const data = await res.json();
-      if (res.ok) {
-        if (status === "Cancelled" || data.deletedBookingId) {
-          setBookings((prev) => prev.filter((b) => b.id !== bookingId));
-          setBookToast(
-            `Cancelled & removed ${targetBooking.studentName}'s ${targetBooking.classType} slot (${targetBooking.timeSlot}).`
-          );
-        } else if (data.booking) {
-          setBookings((prev) =>
-            prev.map((b) => (b.id === bookingId ? data.booking : b))
-          );
-          setBookToast(
-            `Marked ${data.booking.studentName}'s ${data.booking.classType} session as ${status}.`
-          );
-        }
+      if (res.ok && data.booking) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === bookingId ? data.booking : b))
+        );
+        setBookToast(
+          status === "Cancelled"
+            ? `Cancelled ${data.booking.studentName}'s ${data.booking.classType} slot (${data.booking.timeSlot}).`
+            : `Marked ${data.booking.studentName}'s ${data.booking.classType} session as ${status}.`
+        );
         router.refresh();
       } else {
         setBookings(previousBookings);
