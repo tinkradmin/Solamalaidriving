@@ -577,7 +577,7 @@ export function ClassesClient({
           <div>
             <p className="font-headline text-label-lg text-white">Schedule Class</p>
             <p className="font-body text-body-sm text-white/80">
-              {user.role === "admin" ? "Open booking popup" : "Admin booking only"}
+              {(user.role === "admin" || user.role === "owner") ? "Open booking popup" : "Admin booking only"}
             </p>
           </div>
         </button>
@@ -666,7 +666,7 @@ export function ClassesClient({
               Hourly slot overview · {formatDateDisplay(dateFilter || today)}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              {user.role === "admin"
+              {(user.role === "admin" || user.role === "owner")
                 ? "Choose a date and click any time slot to schedule a class immediately"
                 : "Choose a date to inspect live hourly session occupancy"}
             </p>
@@ -721,7 +721,7 @@ export function ClassesClient({
                 key={slot}
                 type="button"
                 onClick={() => {
-                  if (user.role === "admin") {
+                  if ((user.role === "admin" || user.role === "owner")) {
                     openScheduleModal(slot, targetDate);
                   } else {
                     setViewScope("specific");
@@ -832,7 +832,7 @@ export function ClassesClient({
               >
                 Reset
               </button>
-              {user.role === "admin" && (
+              {(user.role === "admin" || user.role === "owner") && (
                 <button
                   type="button"
                   onClick={() => openScheduleModal()}
@@ -911,7 +911,7 @@ export function ClassesClient({
                               >
                                 Reschedule
                               </button>
-                              {user.role === "admin" && (
+                              {(user.role === "admin" || user.role === "owner") && (
                                 <button
                                   type="button"
                                   disabled={busyBookingId === b.id}
@@ -1029,7 +1029,7 @@ export function ClassesClient({
                         <p className="font-body text-body-md text-light-on-surface-variant">
                           No sessions found for the selected filters.
                         </p>
-                        {user.role === "admin" && (
+                        {(user.role === "admin" || user.role === "owner") && (
                           <button
                             type="button"
                             onClick={() => openScheduleModal()}
@@ -1081,7 +1081,7 @@ export function ClassesClient({
             </header>
             <div className="p-gutter-lg overflow-y-auto flex-1 flex flex-col gap-gutter-md">
 
-          {user.role !== "admin" ? (
+          {user.role !== "admin" && user.role !== "owner" ? (
             <p className="font-body text-body-sm text-light-on-surface-variant bg-light-surface-container-low p-gutter-sm rounded">
               Only Admin accounts can create new bookings. Managers can view schedules and mark sessions completed.
             </p>

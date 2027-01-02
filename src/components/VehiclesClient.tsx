@@ -115,11 +115,12 @@ export function VehiclesClient({
   // Preview modal for uploaded photos / RC / DL
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
 
-  const canManageTutors = user.role === "manager";
-  const canManageVehicles = user.role === "manager";
-  const canUpdateVehicleStatus = user.role === "admin" || user.role === "manager";
+  const canManageTutors = user.role === "manager" || user.role === "owner";
+  const canManageVehicles = user.role === "manager" || user.role === "owner";
+  const canUpdateVehicleStatus =
+    user.role === "admin" || user.role === "manager" || user.role === "owner";
   const canUploadVehiclePhoto = canManageVehicles;
-  const canUploadVehicleRc = user.role === "manager";
+  const canUploadVehicleRc = user.role === "manager" || user.role === "owner";
   const todayAtt = attendance.filter((a) => a.attendanceDate === today);
   const presentTutorsCount = todayAtt.filter((a) => {
     const status = normalizeAttendanceStatus(a.status);

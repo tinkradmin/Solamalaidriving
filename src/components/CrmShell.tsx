@@ -15,16 +15,16 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: "dashboard", roles: ["admin"] },
-  { href: "/manager", label: "Operations overview", icon: "analytics", roles: ["manager"] },
-  { href: "/enquiries", label: "Enquiries", icon: "person_search", roles: ["admin"] },
-  { href: "/admissions", label: "Admissions & students", icon: "school", roles: ["admin", "manager"] },
-  { href: "/classes", label: "Classes & calendar", icon: "calendar_month", roles: ["admin", "manager"] },
-  { href: "/tracking", label: "Course tracking", icon: "route", roles: ["admin", "manager"] },
-  { href: "/vehicles", label: "Vehicles & tutors", icon: "directions_car", roles: ["admin", "manager"] },
-  { href: "/finance", label: "Finance", icon: "account_balance_wallet", roles: ["admin"] },
-  { href: "/reports", label: "Reports", icon: "assessment", roles: ["admin", "manager"] },
-  { href: "/settings", label: "Settings", icon: "settings", roles: ["admin", "manager"] },
+  { href: "/dashboard", label: "Dashboard", icon: "dashboard", roles: ["owner", "admin"] },
+  { href: "/manager", label: "Operations overview", icon: "analytics", roles: ["owner", "manager"] },
+  { href: "/enquiries", label: "Enquiries", icon: "person_search", roles: ["owner", "admin"] },
+  { href: "/admissions", label: "Admissions & students", icon: "school", roles: ["owner", "admin", "manager"] },
+  { href: "/classes", label: "Classes & calendar", icon: "calendar_month", roles: ["owner", "admin", "manager"] },
+  { href: "/tracking", label: "Course tracking", icon: "route", roles: ["owner", "admin", "manager"] },
+  { href: "/vehicles", label: "Vehicles & tutors", icon: "directions_car", roles: ["owner", "admin", "manager"] },
+  { href: "/finance", label: "Finance", icon: "account_balance_wallet", roles: ["owner", "admin"] },
+  { href: "/reports", label: "Reports", icon: "assessment", roles: ["owner", "admin", "manager"] },
+  { href: "/settings", label: "Settings", icon: "settings", roles: ["owner", "admin", "manager"] },
 ];
 
 export interface CrmShellProps {
@@ -106,7 +106,11 @@ export function CrmShell({
             />
           </div>
           <p className="font-body text-body-sm text-light-on-surface-variant px-0.5 leading-tight">
-            {user.role === "admin" ? "Driving School CRM" : "Operations Portal"}
+            {user.role === "owner"
+              ? "Owner Portal · Full Access"
+              : user.role === "admin"
+                ? "Driving School CRM"
+                : "Operations Portal"}
           </p>
         </button>
 

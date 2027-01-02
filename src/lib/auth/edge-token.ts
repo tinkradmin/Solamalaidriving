@@ -100,7 +100,7 @@ export function decodePreviewSessionPayload(raw?: string): {
       typeof parsed.id === "string" &&
       typeof parsed.email === "string" &&
       typeof parsed.fullName === "string" &&
-      (parsed.role === "admin" || parsed.role === "manager")
+      (parsed.role === "owner" || parsed.role === "admin" || parsed.role === "manager")
     ) {
       return {
         id: parsed.id,
@@ -145,7 +145,7 @@ export async function verifySignedSession(
       typeof parsed.id !== "string" ||
       typeof parsed.email !== "string" ||
       typeof parsed.fullName !== "string" ||
-      (parsed.role !== "admin" && parsed.role !== "manager") ||
+      (parsed.role !== "owner" && parsed.role !== "admin" && parsed.role !== "manager") ||
       typeof parsed.exp !== "number" ||
       parsed.exp <= Date.now()
     ) {

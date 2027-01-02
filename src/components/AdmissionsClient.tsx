@@ -580,7 +580,7 @@ export function AdmissionsClient({
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">edit</span>
                   <span>{editOpen ? "Close" : "Edit"}</span>
                 </button>
-                {user.role === "manager" && (
+                {(user.role === "manager" || user.role === "owner") && (
                   <button
                     type="button"
                     onClick={() => {
@@ -620,7 +620,7 @@ export function AdmissionsClient({
             </header>
             <div className="p-gutter-lg overflow-y-auto flex-1 flex flex-col gap-gutter-md">
 
-            {user.role === "manager" && deleteConfirmOpen && (
+            {(user.role === "manager" || user.role === "owner") && deleteConfirmOpen && (
               <div className="border border-red-300 rounded p-gutter-md bg-red-50/80 flex flex-col gap-gutter-sm">
                 <p className="font-headline text-label-lg text-red-900">
                   Delete {selectedStudent.fullName}?

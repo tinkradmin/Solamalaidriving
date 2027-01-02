@@ -104,7 +104,12 @@ export async function middleware(request: NextRequest) {
             .single();
 
           if (profile && profile.status === "active") {
-            role = profile.role === "admin" ? "admin" : "manager";
+            role =
+              profile.role === "owner"
+                ? "owner"
+                : profile.role === "admin"
+                  ? "admin"
+                  : "manager";
             const updatedHash =
               (await hashSupabaseCookies(request.cookies.getAll())) || tokenHash;
             verifiedPayload = {

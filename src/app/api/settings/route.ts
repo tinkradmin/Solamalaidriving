@@ -119,6 +119,7 @@ export async function PATCH(request: NextRequest) {
       }
       if (
         body.userAccount.role !== undefined &&
+        body.userAccount.role !== "owner" &&
         body.userAccount.role !== "admin" &&
         body.userAccount.role !== "manager"
       ) {

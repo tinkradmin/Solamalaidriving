@@ -115,7 +115,12 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const role = profile.role === "admin" ? "admin" : "manager";
+      const role =
+        profile.role === "owner"
+          ? "owner"
+          : profile.role === "admin"
+            ? "admin"
+            : "manager";
       await supabase
         .from("users_profile")
         .update({ last_login_at: new Date().toISOString() })

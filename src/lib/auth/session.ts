@@ -96,7 +96,12 @@ export const getCurrentSession = cache(async (): Promise<SessionUser | null> => 
       id: profile.id,
       email: profile.email,
       fullName: profile.full_name,
-      role: profile.role === "admin" ? "admin" : "manager",
+      role:
+        profile.role === "owner"
+          ? "owner"
+          : profile.role === "admin"
+            ? "admin"
+            : "manager",
       branch: profile.branch,
       mode: "supabase",
     };

@@ -32,7 +32,8 @@ export function SettingsClient({
   initialUsers,
   remoteStorageMissing = false,
 }: SettingsClientProps) {
-  const isAdmin = user.role === "admin";
+  const isAdmin = user.role === "admin" || user.role === "owner";
+  const canManageAccounts = user.role === "manager" || user.role === "owner";
   const [settings, setSettings] = useState<SchoolSettings>(initialSettings);
   const [courses, setCourses] = useState<CoursePackage[]>(initialCourses);
   const [users, setUsers] = useState<UserAccount[]>(initialUsers);
@@ -276,9 +277,19 @@ export function SettingsClient({
 
   return (
     <CrmShell
-      title={isAdmin ? "Course settings" : "Staff CRM accounts"}
+      title={
+        isAdmin && canManageAccounts
+          ? "Course settings & CRM accounts"
+          : isAdmin
+            ? "Course settings"
+            : "Staff CRM accounts"
+      }
       subtitle={`${formatDateDisplay(today)} · ${
-        isAdmin ? "19-session course rules & fee packages" : "User accounts & access control"
+        isAdmin && canManageAccounts
+          ? "19-session rules, fee packages & user accounts"
+          : isAdmin
+            ? "19-session course rules & fee packages"
+            : "User accounts & access control"
       }`}
       user={user}
     >
@@ -295,8 +306,8 @@ export function SettingsClient({
         </div>
       )}
 
-      {/* CRM User Accounts (Manager only) */}
-      {!isAdmin && (
+      {/* CRM User Accounts (Manager & Owner) */}
+      {canManageAccounts && (
         <div className="flex flex-col gap-gutter-lg">
           {remoteStorageMissing && (
             <div role="status" className="p-gutter-sm rounded border border-amber-300 bg-warning-container/70 text-on-warning-container font-body text-body-sm">
@@ -372,6 +383,7 @@ export function SettingsClient({
                           }
                           className="rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-sm py-1 capitalize"
                         >
+                          <option value="owner">Owner</option>
                           <option value="admin">Admin</option>
                           <option value="manager">Manager</option>
                         </select>
@@ -595,6 +607,7 @@ export function SettingsClient({
                   onChange={(e) => setNewUserRole(e.target.value as UserRole)}
                   className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
                 >
+                  <option value="owner">Owner</option>
                   <option value="manager">Manager</option>
                   <option value="admin">Admin</option>
                 </select>
@@ -733,6 +746,7 @@ export function SettingsClient({
                         onChange={(e) => setEditUserRole(e.target.value as UserRole)}
                         className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
                       >
+                        <option value="owner">Owner</option>
                         <option value="manager">Manager</option>
                         <option value="admin">Admin</option>
                       </select>

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function FinancePage() {
   const user = await getCurrentSession();
   if (!user) redirect("/login");
-  if (user.role !== "admin") redirect("/manager");
+  if (user.role !== "admin" && user.role !== "owner") redirect("/manager");
 
   const db = await readDb();
   return (

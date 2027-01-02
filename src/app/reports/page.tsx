@@ -20,7 +20,7 @@ export default async function ReportsPage() {
       user={user}
       today={today}
       monthStart={monthStart}
-      enquiries={user.role === "admin" ? db.enquiries : []}
+      enquiries={user.role === "admin" || user.role === "owner" ? db.enquiries : []}
       admissions={db.admissions}
       payments={db.feePayments}
       bookings={db.classBookings}
@@ -28,7 +28,7 @@ export default async function ReportsPage() {
       vehicleLogs={db.vehicleLogs}
       tutors={db.staff.filter((s) => s.status === "Active")}
       attendance={db.attendance}
-      finance={user.role === "admin" ? db.incomeExpenses : []}
+      finance={user.role === "admin" || user.role === "owner" ? db.incomeExpenses : []}
     />
   );
 }
