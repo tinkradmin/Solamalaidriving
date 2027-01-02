@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
+import { CameraPhotoPicker, UploadedFileState } from "@/components/CameraPhotoPicker";
 import { SessionUser } from "@/lib/auth/session";
 import {
   AttendanceStatus,
@@ -16,31 +17,6 @@ import {
   formatMobileDisplay,
   normalizeAttendanceStatus,
 } from "@/lib/format";
-
-interface UploadedFileState {
-  fileName: string;
-  fileType: string;
-  base64Content: string;
-}
-
-function readFileAsBase64(
-  file: File | undefined,
-  onDone: (res: UploadedFileState | null) => void
-) {
-  if (!file) {
-    onDone(null);
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    onDone({
-      fileName: file.name,
-      fileType: file.type || "application/octet-stream",
-      base64Content: typeof reader.result === "string" ? reader.result : "",
-    });
-  };
-  reader.readAsDataURL(file);
-}
 
 interface VehiclesClientProps {
   user: SessionUser;
@@ -633,25 +609,21 @@ export function VehiclesClient({
                     className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
                   />
                 </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Vehicle photo</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => readFileAsBase64(e.target.files?.[0], setNewVehPhoto)}
-                    className="font-body text-body-sm text-light-on-surface-variant"
-                  />
-                </label>
+                <CameraPhotoPicker
+                  label="Vehicle photo"
+                  accept="image/*"
+                  value={newVehPhoto}
+                  onChange={setNewVehPhoto}
+                  defaultFacing="environment"
+                />
                 {canUploadVehicleRc && (
-                  <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md">RC book (image / PDF)</span>
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      onChange={(e) => readFileAsBase64(e.target.files?.[0], setNewRcBook)}
-                      className="font-body text-body-sm text-light-on-surface-variant"
-                    />
-                  </label>
+                  <CameraPhotoPicker
+                    label="RC book (image / PDF)"
+                    accept="image/*,.pdf"
+                    value={newRcBook}
+                    onChange={setNewRcBook}
+                    defaultFacing="environment"
+                  />
                 )}
                 <button
                   type="submit"
@@ -835,26 +807,24 @@ export function VehiclesClient({
                               <td colSpan={6} className="px-gutter-md py-gutter-sm">
                                 <form onSubmit={handleUpdateVehicleFiles} className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm items-end">
                                   {canUploadVehiclePhoto && (
-                                    <label className="flex flex-col gap-gutter-xs">
-                                      <span className="font-label text-label-sm">Update vehicle photo</span>
-                                      <input
-                                        type="file"
-                                        accept="image/*"
-                                        onChange={(e) => readFileAsBase64(e.target.files?.[0], setEditVehPhoto)}
-                                        className="font-body text-body-sm"
-                                      />
-                                    </label>
+                                    <CameraPhotoPicker
+                                      label="Update vehicle photo"
+                                      accept="image/*"
+                                      value={editVehPhoto}
+                                      onChange={setEditVehPhoto}
+                                      defaultFacing="environment"
+                                      compact
+                                    />
                                   )}
                                   {canUploadVehicleRc && (
-                                    <label className="flex flex-col gap-gutter-xs">
-                                      <span className="font-label text-label-sm">Update RC book (image / PDF)</span>
-                                      <input
-                                        type="file"
-                                        accept="image/*,.pdf"
-                                        onChange={(e) => readFileAsBase64(e.target.files?.[0], setEditRcBook)}
-                                        className="font-body text-body-sm"
-                                      />
-                                    </label>
+                                    <CameraPhotoPicker
+                                      label="Update RC book (image / PDF)"
+                                      accept="image/*,.pdf"
+                                      value={editRcBook}
+                                      onChange={setEditRcBook}
+                                      defaultFacing="environment"
+                                      compact
+                                    />
                                   )}
                                   <button
                                     type="submit"
@@ -1120,24 +1090,20 @@ export function VehiclesClient({
                     className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-md"
                   />
                 </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Tutor photo</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => readFileAsBase64(e.target.files?.[0], setTutorPhoto)}
-                    className="font-body text-body-sm text-light-on-surface-variant"
-                  />
-                </label>
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md">Driving license photo</span>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => readFileAsBase64(e.target.files?.[0], setTutorDlPhoto)}
-                    className="font-body text-body-sm text-light-on-surface-variant"
-                  />
-                </label>
+                <CameraPhotoPicker
+                  label="Tutor photo"
+                  accept="image/*"
+                  value={tutorPhoto}
+                  onChange={setTutorPhoto}
+                  defaultFacing="user"
+                />
+                <CameraPhotoPicker
+                  label="Driving license photo"
+                  accept="image/*,.pdf"
+                  value={tutorDlPhoto}
+                  onChange={setTutorDlPhoto}
+                  defaultFacing="environment"
+                />
                 <button
                   type="submit"
                   className="sm:col-span-2 lg:col-span-3 justify-self-start px-gutter-lg py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container"
@@ -1327,24 +1293,22 @@ export function VehiclesClient({
                                     className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-mono text-mono-sm"
                                   />
                                 </label>
-                                <label className="flex flex-col gap-gutter-xs">
-                                  <span className="font-label text-label-sm">Tutor photo</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) => readFileAsBase64(e.target.files?.[0], setEditTutorPhoto)}
-                                    className="font-body text-body-sm"
-                                  />
-                                </label>
-                                <label className="flex flex-col gap-gutter-xs">
-                                  <span className="font-label text-label-sm">Driving license photo</span>
-                                  <input
-                                    type="file"
-                                    accept="image/*,.pdf"
-                                    onChange={(e) => readFileAsBase64(e.target.files?.[0], setEditTutorDlPhoto)}
-                                    className="font-body text-body-sm"
-                                  />
-                                </label>
+                                <CameraPhotoPicker
+                                  label="Tutor photo"
+                                  accept="image/*"
+                                  value={editTutorPhoto}
+                                  onChange={setEditTutorPhoto}
+                                  defaultFacing="user"
+                                  compact
+                                />
+                                <CameraPhotoPicker
+                                  label="Driving license photo"
+                                  accept="image/*,.pdf"
+                                  value={editTutorDlPhoto}
+                                  onChange={setEditTutorDlPhoto}
+                                  defaultFacing="environment"
+                                  compact
+                                />
                                 <button
                                   type="submit"
                                   className="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container"

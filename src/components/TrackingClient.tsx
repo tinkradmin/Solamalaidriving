@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
+import { CameraPhotoPicker, UploadedFileState } from "@/components/CameraPhotoPicker";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
 import {
@@ -55,11 +56,7 @@ export function TrackingClient({
   );
   const [dlDate, setDlDate] = useState(selected?.dlDate || "");
   const [uploadDocType, setUploadDocType] = useState<"llr" | "dl">("llr");
-  const [uploadFile, setUploadFile] = useState<{
-    fileName: string;
-    fileType: string;
-    base64Content: string;
-  } | null>(null);
+  const [uploadFile, setUploadFile] = useState<UploadedFileState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,23 +72,6 @@ export function TrackingClient({
     setUploadFile(null);
     setToast(null);
     setError(null);
-  }
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) {
-      setUploadFile(null);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      setUploadFile({
-        fileName: file.name,
-        fileType: file.type || "application/pdf",
-        base64Content: typeof reader.result === "string" ? reader.result : "",
-      });
-    };
-    reader.readAsDataURL(file);
   }
 
   async function handleSaveTracking(e: React.FormEvent) {
@@ -493,11 +473,12 @@ export function TrackingClient({
                         <option value="dl">Driving Licence</option>
                       </select>
                     </div>
-                    <input
-                      type="file"
+                    <CameraPhotoPicker
                       accept=".pdf,image/*"
-                      onChange={handleFileChange}
-                      className="font-body text-body-sm text-light-on-surface-variant"
+                      value={uploadFile}
+                      onChange={setUploadFile}
+                      defaultFacing="environment"
+                      compact
                     />
                   </div>
 
