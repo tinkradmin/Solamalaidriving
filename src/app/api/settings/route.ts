@@ -92,6 +92,47 @@ export async function PATCH(request: NextRequest) {
       }
     }
 
+    if (body.userAccount && body.userAccount.id) {
+      const targetId = String(body.userAccount.id);
+      const existingDb = await readDb({ bypassRemoteCache: true });
+      const targetUser = existingDb.users.find((u) => u.id === targetId);
+      if (!targetUser) {
+        return NextResponse.json({ error: "CRM user account not found." }, { status: 404 });
+      }
+      if (
+        body.userAccount.fullName !== undefined &&
+        String(body.userAccount.fullName).trim().length < 2
+      ) {
+        return NextResponse.json({ error: "Full name is required." }, { status: 400 });
+      }
+      if (body.userAccount.email !== undefined) {
+        const email = String(body.userAccount.email || "").trim().toLowerCase();
+        if (!email || !email.includes("@")) {
+          return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 });
+        }
+        if (existingDb.users.some((u) => u.id !== targetId && u.email.toLowerCase() === email)) {
+          return NextResponse.json(
+            { error: "A CRM account with this email already exists." },
+            { status: 409 }
+          );
+        }
+      }
+      if (
+        body.userAccount.role !== undefined &&
+        body.userAccount.role !== "admin" &&
+        body.userAccount.role !== "manager"
+      ) {
+        return NextResponse.json({ error: "Invalid user role." }, { status: 400 });
+      }
+      if (
+        body.userAccount.status !== undefined &&
+        body.userAccount.status !== "active" &&
+        body.userAccount.status !== "inactive"
+      ) {
+        return NextResponse.json({ error: "Invalid account status." }, { status: 400 });
+      }
+    }
+
     if (body.userAccount && !body.userAccount.id) {
       const email = String(body.userAccount.email || "").trim().toLowerCase();
       const fullName = String(body.userAccount.fullName || "").trim();

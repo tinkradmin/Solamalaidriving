@@ -8,6 +8,7 @@ export interface UserAccount {
   role: UserRole;
   branch: string;
   status: "active" | "inactive";
+  photoUrl?: string;
   passwordHash?: string;
   hasPassword?: boolean;
   lastLoginAt: string;

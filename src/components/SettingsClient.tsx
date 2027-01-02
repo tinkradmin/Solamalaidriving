@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CrmShell } from "@/components/CrmShell";
+import { CameraPhotoPicker, UploadedFileState } from "@/components/CameraPhotoPicker";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
 import {
@@ -10,7 +11,7 @@ import {
   UserAccount,
   UserRole,
 } from "@/types/crm";
-import { formatDateDisplay, formatINR, formatMobileDisplay } from "@/lib/format";
+import { formatDateDisplay, formatINR, formatMobileDisplay, getInitials } from "@/lib/format";
 
 interface SettingsClientProps {
   user: SessionUser;
@@ -46,6 +47,21 @@ export function SettingsClient({
   const [newUserRole, setNewUserRole] = useState<UserRole>("manager");
   const [newUserPassword, setNewUserPassword] = useState("");
   const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+  const [newUserPhoto, setNewUserPhoto] = useState<UploadedFileState | null>(null);
+
+  // Edit user account modal
+  const [editTargetUser, setEditTargetUser] = useState<UserAccount | null>(null);
+  const [editUserName, setEditUserName] = useState("");
+  const [editUserEmail, setEditUserEmail] = useState("");
+  const [editUserMobile, setEditUserMobile] = useState("");
+  const [editUserRole, setEditUserRole] = useState<UserRole>("manager");
+  const [editUserStatus, setEditUserStatus] = useState<"active" | "inactive">("active");
+  const [editUserPhoto, setEditUserPhoto] = useState<UploadedFileState | null>(null);
+  const [removeExistingUserPhoto, setRemoveExistingUserPhoto] = useState(false);
+  const [savingEditUser, setSavingEditUser] = useState(false);
+  const [previewUserPhoto, setPreviewUserPhoto] = useState<{ url: string; name: string } | null>(
+    null
+  );
 
   // Reset password for existing user
   const [resetTargetUser, setResetTargetUser] = useState<UserAccount | null>(null);
@@ -143,6 +159,7 @@ export function SettingsClient({
           mobile: newUserMobile,
           role: newUserRole,
           password: newUserPassword,
+          photo: newUserPhoto ?? undefined,
         },
       },
       `Account created for ${newUserName}.`
@@ -153,7 +170,61 @@ export function SettingsClient({
       setNewUserMobile("");
       setNewUserPassword("");
       setShowNewUserPassword(false);
+      setNewUserPhoto(null);
       setUsersPage(Math.max(1, Math.ceil((users.length + 1) / USERS_PAGE_SIZE)));
+    }
+  }
+
+  function openEditUserModal(u: UserAccount) {
+    setEditTargetUser(u);
+    setEditUserName(u.fullName);
+    setEditUserEmail(u.email);
+    setEditUserMobile(u.mobile || "");
+    setEditUserRole(u.role);
+    setEditUserStatus(u.status);
+    setEditUserPhoto(null);
+    setRemoveExistingUserPhoto(false);
+    setToast(null);
+    setErrorMsg(null);
+  }
+
+  async function handleSaveEditUser(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTargetUser) return;
+    const trimmedName = editUserName.trim();
+    const trimmedEmail = editUserEmail.trim().toLowerCase();
+    if (trimmedName.length < 2) {
+      setErrorMsg("Full name must be at least 2 characters.");
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setErrorMsg("Enter a valid email address.");
+      return;
+    }
+    setSavingEditUser(true);
+    try {
+      const ok = await savePatch(
+        {
+          userAccount: {
+            id: editTargetUser.id,
+            fullName: trimmedName,
+            email: trimmedEmail,
+            mobile: editUserMobile.trim(),
+            role: editUserRole,
+            status: editUserStatus,
+            photo: editUserPhoto ?? undefined,
+            removePhoto: removeExistingUserPhoto || undefined,
+          },
+        },
+        `Updated CRM account for ${trimmedName}.`
+      );
+      if (ok) {
+        setEditTargetUser(null);
+        setEditUserPhoto(null);
+        setRemoveExistingUserPhoto(false);
+      }
+    } finally {
+      setSavingEditUser(false);
     }
   }
 
@@ -261,7 +332,30 @@ export function SettingsClient({
                 <tbody className="divide-y divide-light-outline-variant">
                   {paginatedUsers.map((u) => (
                     <tr key={u.id} className="hover:bg-light-surface-container-low">
-                      <td className="px-gutter-lg py-gutter-md font-label text-label-lg text-light-on-surface">{u.fullName}</td>
+                      <td className="px-gutter-lg py-gutter-md font-label text-label-lg text-light-on-surface">
+                        <div className="flex items-center gap-gutter-sm">
+                          {u.photoUrl ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewUserPhoto({ url: u.photoUrl!, name: u.fullName })}
+                              title={`View ${u.fullName}'s photo`}
+                              className="w-9 h-9 rounded-full overflow-hidden border border-light-outline-variant bg-light-surface-container-low shrink-0 hover:ring-2 hover:ring-light-primary transition-all"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={u.photoUrl}
+                                alt={u.fullName}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <span className="w-9 h-9 rounded-full bg-light-primary-container text-light-on-primary-container font-label text-label-sm flex items-center justify-center shrink-0">
+                              {getInitials(u.fullName)}
+                            </span>
+                          )}
+                          <span>{u.fullName}</span>
+                        </div>
+                      </td>
                       <td className="px-gutter-md py-gutter-md">
                         <p className="font-body text-body-sm text-light-on-surface">{u.email}</p>
                         <p className="font-mono text-mono-sm text-light-on-surface-variant">{formatMobileDisplay(u.mobile)}</p>
@@ -311,6 +405,13 @@ export function SettingsClient({
                       </td>
                       <td className="px-gutter-lg py-gutter-md text-right">
                         <div className="inline-flex items-center justify-end gap-gutter-xs">
+                          <button
+                            type="button"
+                            onClick={() => openEditUserModal(u)}
+                            className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-low text-light-on-surface font-label text-label-sm hover:bg-light-surface-container whitespace-nowrap"
+                          >
+                            Edit
+                          </button>
                           <button
                             type="button"
                             onClick={() => openResetPasswordModal(u)}
@@ -457,7 +558,7 @@ export function SettingsClient({
 
           <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
             <h3 className="font-headline text-headline-sm text-light-on-surface">Create staff CRM account</h3>
-            <form onSubmit={handleCreateUser} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-gutter-md items-end">
+            <form onSubmit={handleCreateUser} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-md items-end">
               <label className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-sm">Full name</span>
                 <input
@@ -522,14 +623,232 @@ export function SettingsClient({
                   </button>
                 </div>
               </label>
-              <button
-                type="submit"
-                className="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container"
-              >
-                Add account
-              </button>
+              <div className="sm:col-span-2 lg:col-span-5 pt-gutter-sm border-t border-light-outline-variant flex flex-col sm:flex-row sm:items-end justify-between gap-gutter-md">
+                <div className="flex-1 max-w-md">
+                  <CameraPhotoPicker
+                    label="Account photo (optional)"
+                    accept="image/*"
+                    value={newUserPhoto}
+                    onChange={setNewUserPhoto}
+                    defaultFacing="user"
+                    compact
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="px-gutter-lg py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container shrink-0"
+                >
+                  Add account
+                </button>
+              </div>
             </form>
           </section>
+
+          {/* Edit CRM User Account Popup Modal */}
+          {editTargetUser && (
+            <div
+              className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-gutter-md"
+              onClick={() => !savingEditUser && setEditTargetUser(null)}
+            >
+              <div
+                className="bg-light-surface-container-lowest border border-light-outline-variant rounded-xl shadow-2xl w-full max-w-lg overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="bg-light-primary text-light-on-primary px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-sm min-w-0">
+                    {editTargetUser.photoUrl && !removeExistingUserPhoto && !editUserPhoto ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={editTargetUser.photoUrl}
+                        alt={editTargetUser.fullName}
+                        className="w-10 h-10 rounded-full object-cover border border-white/30 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-10 h-10 rounded-full bg-white/20 text-white font-label text-label-md flex items-center justify-center shrink-0">
+                        {getInitials(editUserName || editTargetUser.fullName)}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <h3 className="font-headline text-headline-sm truncate">
+                        Edit CRM User Account
+                      </h3>
+                      <p className="font-body text-body-sm text-white/80 truncate">
+                        {editTargetUser.email}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close edit account popup"
+                    disabled={savingEditUser}
+                    onClick={() => setEditTargetUser(null)}
+                    className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                </div>
+
+                <form onSubmit={handleSaveEditUser} className="p-gutter-lg flex flex-col gap-gutter-md max-h-[82vh] overflow-y-auto">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-sm">Full name</span>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={editUserName}
+                        onChange={(e) => setEditUserName(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-sm">Mobile</span>
+                      <input
+                        type="tel"
+                        value={editUserMobile}
+                        onChange={(e) => setEditUserMobile(e.target.value)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-mono text-mono-sm"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm">Email</span>
+                    <input
+                      type="email"
+                      required
+                      value={editUserEmail}
+                      onChange={(e) => setEditUserEmail(e.target.value)}
+                      className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-sm">Role</span>
+                      <select
+                        value={editUserRole}
+                        onChange={(e) => setEditUserRole(e.target.value as UserRole)}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      >
+                        <option value="manager">Manager</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-sm">Status</span>
+                      <select
+                        value={editUserStatus}
+                        onChange={(e) => setEditUserStatus(e.target.value as "active" | "inactive")}
+                        className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
+                      >
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  {editTargetUser.photoUrl && (
+                    <div className="p-gutter-sm rounded-lg border border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-gutter-sm">
+                      <div className="flex items-center gap-gutter-sm min-w-0">
+                        {!removeExistingUserPhoto ? (
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={editTargetUser.photoUrl}
+                              alt={editTargetUser.fullName}
+                              className="w-11 h-11 rounded-full object-cover border border-light-outline-variant shrink-0"
+                            />
+                            <span className="font-body text-body-sm text-light-on-surface truncate">
+                              Current profile photo
+                            </span>
+                          </>
+                        ) : (
+                          <span className="font-body text-body-sm text-red-700">
+                            Current photo will be removed on save
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRemoveExistingUserPhoto((prev) => !prev)}
+                        className="px-gutter-sm py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-on-surface hover:bg-light-surface-container shrink-0"
+                      >
+                        {removeExistingUserPhoto ? "Keep photo" : "Remove photo"}
+                      </button>
+                    </div>
+                  )}
+
+                  <CameraPhotoPicker
+                    label={editTargetUser.photoUrl ? "Replace photo (Upload or Take Photo)" : "Account photo (Upload or Take Photo)"}
+                    accept="image/*"
+                    value={editUserPhoto}
+                    onChange={(file) => {
+                      setEditUserPhoto(file);
+                      if (file) setRemoveExistingUserPhoto(false);
+                    }}
+                    defaultFacing="user"
+                  />
+
+                  <div className="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+                    <button
+                      type="button"
+                      disabled={savingEditUser}
+                      onClick={() => setEditTargetUser(null)}
+                      className="px-gutter-md py-gutter-xs rounded border border-light-outline-variant bg-light-surface-container-low font-label text-label-md text-light-on-surface hover:bg-light-surface-container"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingEditUser}
+                      className="px-gutter-lg py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                    >
+                      {savingEditUser ? "Saving..." : "Save changes"}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+
+          {/* Account Photo Preview Modal */}
+          {previewUserPhoto && (
+            <div
+              className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-gutter-md"
+              onClick={() => setPreviewUserPhoto(null)}
+            >
+              <div
+                className="bg-light-surface-container-lowest rounded-xl shadow-2xl border border-light-outline-variant max-w-md w-full overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-gutter-lg py-gutter-sm border-b border-light-outline-variant flex items-center justify-between">
+                  <h3 className="font-headline text-headline-sm text-light-on-surface truncate">
+                    {previewUserPhoto.name}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewUserPhoto(null)}
+                    className="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center text-light-on-surface"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                </div>
+                <div className="p-gutter-md bg-light-surface-container-low flex items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewUserPhoto.url}
+                    alt={previewUserPhoto.name}
+                    className="max-h-[65vh] w-auto rounded-lg object-contain"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

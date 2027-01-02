@@ -1979,7 +1979,7 @@ export interface UploadedMediaInput {
 }
 
 async function saveUploadedMedia(
-  folder: "vehicles" | "rc" | "tutors" | "tutor-dl" | "students",
+  folder: "vehicles" | "rc" | "tutors" | "tutor-dl" | "students" | "users",
   file?: UploadedMediaInput
 ): Promise<{ url: string; fileName: string } | null> {
   if (!file || !file.fileName || !file.base64Content) return null;
@@ -2521,6 +2521,8 @@ export async function updateSettingsData(input: {
     role?: UserRole;
     status?: "active" | "inactive";
     password?: string;
+    photo?: UploadedMediaInput;
+    removePhoto?: boolean;
   };
   resetUserPassword?: {
     id: string;
@@ -2530,6 +2532,8 @@ export async function updateSettingsData(input: {
   actorName: string;
   actorRole: UserRole;
 }) {
+  const savedUserPhoto = await saveUploadedMedia("users", input.userAccount?.photo);
+
   return mutateDb((db) => {
     if (input.schoolSettings) {
       db.schoolSettings = { ...db.schoolSettings, ...input.schoolSettings };
@@ -2622,7 +2626,26 @@ export async function updateSettingsData(input: {
         if (u) {
           if (input.userAccount.role) u.role = input.userAccount.role;
           if (input.userAccount.status) u.status = input.userAccount.status;
-          if (input.userAccount.fullName) u.fullName = input.userAccount.fullName;
+          if (typeof input.userAccount.fullName === "string" && input.userAccount.fullName.trim()) {
+            u.fullName = input.userAccount.fullName.trim();
+          }
+          if (typeof input.userAccount.email === "string" && input.userAccount.email.trim()) {
+            const normalizedEmail = input.userAccount.email.trim().toLowerCase();
+            const duplicateEmail = db.users.some(
+              (item) => item.id !== u.id && item.email.toLowerCase() === normalizedEmail
+            );
+            if (!duplicateEmail) {
+              u.email = normalizedEmail;
+            }
+          }
+          if (input.userAccount.mobile !== undefined) {
+            u.mobile = normalizeMobile(input.userAccount.mobile || "");
+          }
+          if (input.userAccount.removePhoto) {
+            u.photoUrl = undefined;
+          } else if (savedUserPhoto) {
+            u.photoUrl = savedUserPhoto.url;
+          }
           if (
             typeof input.userAccount.password === "string" &&
             input.userAccount.password.length >= 4
@@ -2653,6 +2676,7 @@ export async function updateSettingsData(input: {
             role: input.userAccount.role || "manager",
             branch: db.schoolSettings.branchName,
             status: "active",
+            photoUrl: savedUserPhoto?.url,
             passwordHash:
               typeof input.userAccount.password === "string" &&
                 input.userAccount.password.length >= 4
