@@ -13,7 +13,14 @@ import {
   Student,
   Vehicle,
 } from "@/types/crm";
-import { doTimeSlotsOverlap, formatDateDisplay, formatMobileDisplay } from "@/lib/format";
+import {
+  addDaysIsoDate,
+  doTimeSlotsOverlap,
+  formatDateDisplay,
+  formatMobileDisplay,
+  getCurrentIstDateAndMinutes,
+  isClassSlotInPast,
+} from "@/lib/format";
 
 const TIME_SLOTS = [
   "08.00 am to 09.00 am",
@@ -46,6 +53,7 @@ export function ClassesClient({
 }: ClassesClientProps) {
   const router = useRouter();
   const [bookings, setBookings] = useState<ClassBooking[]>(initialBookings);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | ClassType>("all");
   const [tutorFilter, setTutorFilter] = useState<string>("all");
@@ -187,6 +195,20 @@ export function ClassesClient({
     classType === "onroad" && vehicleId
       ? findVehicleSlotConflict(vehicleId, bookingDate, timeSlot)
       : undefined;
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const currentIst = getCurrentIstDateAndMinutes(new Date(nowMs));
+  const minBookableDate = currentIst.date;
+  const isSlotPast = (date: string, slot: string) =>
+    isClassSlotInPast(date, slot, new Date(nowMs));
+  const isSelectedBookingSlotPast = isSlotPast(bookingDate, timeSlot);
+  const isSelectedRescheduleSlotPast = rescheduleBooking
+    ? isSlotPast(rescheduleDate, rescheduleSlot)
+    : false;
+
   const currentVehicleObj = vehicles.find((v) => v.id === vehicleId);
   const currentVehicleInService =
     classType === "onroad" && currentVehicleObj?.status === "In service";
@@ -208,11 +230,15 @@ export function ClassesClient({
   ) {
     let resolvedSlot = currentSlot;
     if (
-      nextClassType !== "theory" &&
-      findStudentSlotConflict(nextStudentId, nextDate, resolvedSlot, bookingList)
+      isSlotPast(nextDate, resolvedSlot) ||
+      (nextClassType !== "theory" &&
+        findStudentSlotConflict(nextStudentId, nextDate, resolvedSlot, bookingList))
     ) {
       const firstFreeSlot = TIME_SLOTS.find(
-        (slot) => !findStudentSlotConflict(nextStudentId, nextDate, slot, bookingList)
+        (slot) =>
+          !isSlotPast(nextDate, slot) &&
+          (nextClassType === "theory" ||
+            !findStudentSlotConflict(nextStudentId, nextDate, slot, bookingList))
       );
       if (firstFreeSlot) {
         resolvedSlot = firstFreeSlot;
@@ -272,14 +298,25 @@ export function ClassesClient({
 
   function openScheduleModal(prefillSlot?: string, targetDate?: string) {
     setBookError(null);
-    const effectiveDate = targetDate || bookingDate;
-    const effectiveSlot = prefillSlot || timeSlot;
-    if (targetDate) {
-      setBookingDate(targetDate);
+    if (prefillSlot && targetDate && isSlotPast(targetDate, prefillSlot)) {
+      return;
     }
-    if (prefillSlot) {
-      setTimeSlot(prefillSlot);
+    let effectiveDate = targetDate || bookingDate;
+    if (effectiveDate < minBookableDate) {
+      effectiveDate = minBookableDate;
     }
+    let effectiveSlot = prefillSlot || timeSlot;
+    if (isSlotPast(effectiveDate, effectiveSlot)) {
+      const nextFutureSlot = TIME_SLOTS.find((s) => !isSlotPast(effectiveDate, s));
+      if (nextFutureSlot) {
+        effectiveSlot = nextFutureSlot;
+      } else {
+        effectiveDate = addDaysIsoDate(effectiveDate, 1);
+        effectiveSlot = TIME_SLOTS[0];
+      }
+    }
+    setBookingDate(effectiveDate);
+    setTimeSlot(effectiveSlot);
     syncAvailableSelection(
       studentId,
       effectiveDate,
@@ -321,6 +358,12 @@ export function ClassesClient({
     e.preventDefault();
     setBookError(null);
     setBookToast(null);
+    if (isSlotPast(bookingDate, timeSlot)) {
+      setBookError(
+        `Cannot book a past or elapsed time slot (${formatDateDisplay(bookingDate)} · ${timeSlot}). Please select an upcoming future date and time slot.`
+      );
+      return;
+    }
     if (isTheoryBatch) {
       if (validSelectedTheoryIds.length === 0) {
         setBookError("Select at least one available student for the Theory class.");
@@ -401,8 +444,19 @@ export function ClassesClient({
 
   function openRescheduleModal(b: ClassBooking) {
     setRescheduleBooking(b);
-    setRescheduleDate(b.bookingDate);
-    setRescheduleSlot(b.timeSlot);
+    let nextDate = b.bookingDate < minBookableDate ? minBookableDate : b.bookingDate;
+    let nextSlot = b.timeSlot;
+    if (isSlotPast(nextDate, nextSlot)) {
+      const nextFutureSlot = TIME_SLOTS.find((s) => !isSlotPast(nextDate, s));
+      if (nextFutureSlot) {
+        nextSlot = nextFutureSlot;
+      } else {
+        nextDate = addDaysIsoDate(nextDate, 1);
+        nextSlot = TIME_SLOTS[0];
+      }
+    }
+    setRescheduleDate(nextDate);
+    setRescheduleSlot(nextSlot);
     setRescheduleTutorId(b.tutorStaffId || tutors[0]?.id || "");
     setRescheduleVehicleId(
       b.vehicleId || vehicles.find((v) => v.status === "Active")?.id || ""
@@ -418,6 +472,13 @@ export function ClassesClient({
     e.preventDefault();
     if (!rescheduleBooking) return;
     setRescheduleError(null);
+
+    if (isSlotPast(rescheduleDate, rescheduleSlot)) {
+      setRescheduleError(
+        `Cannot reschedule to a past or elapsed time slot (${formatDateDisplay(rescheduleDate)} · ${rescheduleSlot}). Please select an upcoming future slot.`
+      );
+      return;
+    }
 
     const stuConflict = findStudentSlotConflict(
       rescheduleBooking.studentId,
@@ -708,6 +769,7 @@ export function ClassesClient({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-gutter-xs">
           {TIME_SLOTS.map((slot) => {
             const targetDate = dateFilter || today;
+            const pastSlot = isSlotPast(targetDate, slot);
             const slotBookings = bookings.filter(
               (b) =>
                 b.bookingDate === targetDate &&
@@ -720,7 +782,10 @@ export function ClassesClient({
               <button
                 key={slot}
                 type="button"
+                disabled={pastSlot}
+                title={pastSlot ? "This time slot has already elapsed" : undefined}
                 onClick={() => {
+                  if (pastSlot) return;
                   if ((user.role === "admin" || user.role === "manager")) {
                     openScheduleModal(slot, targetDate);
                   } else {
@@ -728,10 +793,12 @@ export function ClassesClient({
                     setDateFilter(targetDate);
                   }
                 }}
-                className={`group rounded border p-gutter-sm text-left flex flex-col justify-between gap-1.5 hover:-translate-y-0.5 hover:shadow-sm transition-all duration-200 ${
-                  hasActive
-                    ? "border-light-primary/40 bg-light-secondary-container/45 hover:border-light-primary"
-                    : "border-light-outline-variant bg-light-surface-container-low/60 hover:bg-white hover:border-light-primary"
+                className={`group rounded border p-gutter-sm text-left flex flex-col justify-between gap-1.5 transition-all duration-200 ${
+                  pastSlot
+                    ? "border-slate-200 bg-slate-100/80 opacity-60 cursor-not-allowed"
+                    : hasActive
+                      ? "border-light-primary/40 bg-light-secondary-container/45 hover:border-light-primary hover:-translate-y-0.5 hover:shadow-sm"
+                      : "border-light-outline-variant bg-light-surface-container-low/60 hover:bg-white hover:border-light-primary hover:-translate-y-0.5 hover:shadow-sm"
                 }`}
               >
                 <span className="font-mono text-[11px] font-medium text-light-on-surface leading-snug">
@@ -739,17 +806,29 @@ export function ClassesClient({
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full font-label text-[11px] ${
-                    hasActive
-                      ? "bg-light-primary text-light-on-primary"
-                      : "bg-white text-light-on-surface-variant border border-light-outline-variant group-hover:border-light-primary group-hover:text-light-primary"
+                    pastSlot
+                      ? "bg-slate-200 text-slate-600"
+                      : hasActive
+                        ? "bg-light-primary text-light-on-primary"
+                        : "bg-white text-light-on-surface-variant border border-light-outline-variant group-hover:border-light-primary group-hover:text-light-primary"
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      hasActive ? "bg-emerald-300" : "bg-slate-400 group-hover:bg-light-primary"
+                      pastSlot
+                        ? "bg-slate-400"
+                        : hasActive
+                          ? "bg-emerald-300"
+                          : "bg-slate-400 group-hover:bg-light-primary"
                     }`}
                   />
-                  {hasActive ? `${slotBookings.length} booked` : "Available"}
+                  {pastSlot
+                    ? hasActive
+                      ? `Elapsed · ${slotBookings.length}`
+                      : "Elapsed"
+                    : hasActive
+                      ? `${slotBookings.length} booked`
+                      : "Available"}
                 </span>
               </button>
             );
@@ -1196,6 +1275,7 @@ export function ClassesClient({
                   <input
                     type="date"
                     required
+                    min={minBookableDate}
                     value={bookingDate}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -1278,6 +1358,7 @@ export function ClassesClient({
                   className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-md text-light-on-surface"
                 >
                   {TIME_SLOTS.map((slot) => {
+                    const pastSlot = isSlotPast(bookingDate, slot);
                     const studentConflict = isTheoryBatch
                       ? undefined
                       : findStudentSlotConflict(studentId, bookingDate, slot);
@@ -1295,15 +1376,17 @@ export function ClassesClient({
                       <option
                         key={slot}
                         value={slot}
-                        disabled={Boolean(studentConflict)}
+                        disabled={pastSlot || Boolean(studentConflict)}
                       >
-                        {studentConflict
-                          ? `${slot} (Student already scheduled)`
-                          : tutorConflict
-                            ? `${slot} (Selected tutor busy)`
-                            : vehicleConflict
-                              ? `${slot} (Selected vehicle booked)`
-                              : slot}
+                        {pastSlot
+                          ? `${slot} (Past / elapsed)`
+                          : studentConflict
+                            ? `${slot} (Student already scheduled)`
+                            : tutorConflict
+                              ? `${slot} (Selected tutor busy)`
+                              : vehicleConflict
+                                ? `${slot} (Selected vehicle booked)`
+                                : slot}
                       </option>
                     );
                   })}
@@ -1412,9 +1495,16 @@ export function ClassesClient({
                 className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
               />
 
+              {isSelectedBookingSlotPast && (
+                <p role="alert" className="p-gutter-xs rounded bg-amber-50 border border-amber-200 font-label text-label-sm text-amber-900">
+                  Selected date/time has already elapsed. Choose an upcoming future date or time slot.
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                disabled={isSelectedBookingSlotPast}
+                className="w-full py-gutter-sm px-gutter-md rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 disabled:cursor-not-allowed transition-colors duration-state-change"
               >
                 Confirm booking
               </button>
@@ -1475,6 +1565,7 @@ export function ClassesClient({
                   <input
                     type="date"
                     required
+                    min={minBookableDate}
                     value={rescheduleDate}
                     onChange={(e) => {
                       setRescheduleDate(e.target.value);
@@ -1495,6 +1586,7 @@ export function ClassesClient({
                     className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
                   >
                     {TIME_SLOTS.map((slot) => {
+                      const pastSlot = isSlotPast(rescheduleDate, slot);
                       const sConf = findStudentSlotConflict(
                         rescheduleBooking.studentId,
                         rescheduleDate,
@@ -1521,13 +1613,15 @@ export function ClassesClient({
                             )
                           : undefined;
                       return (
-                        <option key={slot} value={slot} disabled={Boolean(sConf)}>
-                          {sConf
-                            ? `${slot} (Student already scheduled)`
-                            : tConf
-                              ? `${slot} (Selected tutor busy)`
-                              : vConf
-                                ? `${slot} (Selected vehicle booked)`
+                        <option key={slot} value={slot} disabled={pastSlot || Boolean(sConf)}>
+                          {pastSlot
+                            ? `${slot} (Past / elapsed)`
+                            : sConf
+                              ? `${slot} (Student already scheduled)`
+                              : tConf
+                                ? `${slot} (Selected tutor busy)`
+                                : vConf
+                                  ? `${slot} (Selected vehicle booked)`
                                 : slot}
                         </option>
                       );
@@ -1639,8 +1733,8 @@ export function ClassesClient({
                 </button>
                 <button
                   type="submit"
-                  disabled={rescheduling}
-                  className="px-gutter-lg py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50"
+                  disabled={rescheduling || isSelectedRescheduleSlotPast}
+                  className="px-gutter-lg py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {rescheduling ? "Rescheduling..." : "Confirm Reschedule"}
                 </button>

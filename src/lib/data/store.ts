@@ -43,7 +43,7 @@ import {
   Vehicle,
   VehicleLog,
 } from "@/types/crm";
-import { addDaysIsoDate, currentMonthKey, doTimeSlotsOverlap, formatDateDisplay, normalizeMobile, todayIsoDate } from "@/lib/format";
+import { addDaysIsoDate, currentMonthKey, doTimeSlotsOverlap, formatDateDisplay, isClassSlotInPast, normalizeMobile, todayIsoDate } from "@/lib/format";
 import type {
   ParsedStudentImportRow,
   StudentImportRowError,
@@ -1571,6 +1571,13 @@ export async function createClassBookingsBatchRecord(input: {
       return { ok: false, error: "One or more selected students are invalid." };
     }
 
+    if (isClassSlotInPast(input.bookingDate, input.timeSlot)) {
+      return {
+        ok: false,
+        error: `Cannot book a past or elapsed time slot (${formatDateDisplay(input.bookingDate)} · ${input.timeSlot}). Please select an upcoming future slot.`,
+      };
+    }
+
     const conflictCheck = validateClassSlotConflicts(db, {
       students,
       tutor,
@@ -1734,6 +1741,14 @@ export async function updateClassBookingStatusRecord(input: {
       const student = db.students.find((s) => s.id === booking.studentId);
       if (!student) {
         return { ok: false, statusCode: 404, error: "Student not found." };
+      }
+
+      if (isClassSlotInPast(nextDate, nextSlot)) {
+        return {
+          ok: false,
+          statusCode: 400,
+          error: `Cannot reschedule to a past or elapsed time slot (${formatDateDisplay(nextDate)} · ${nextSlot}). Please select an upcoming future slot.`,
+        };
       }
 
       const conflictCheck = validateClassSlotConflicts(db, {

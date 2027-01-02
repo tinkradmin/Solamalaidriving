@@ -104,6 +104,51 @@ export function doTimeSlotsOverlap(slotA: string, slotB: string): boolean {
   return rangeA[0] < rangeB[1] && rangeB[0] < rangeA[1];
 }
 
+export function getCurrentIstDateAndMinutes(now: Date = new Date()): {
+  date: string;
+  minutes: number;
+} {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || "00";
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  const rawHour = Number(get("hour"));
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(get("minute"));
+  return {
+    date: `${year}-${month}-${day}`,
+    minutes: hour * 60 + minute,
+  };
+}
+
+/**
+ * Returns true if the given bookingDate (YYYY-MM-DD) and timeSlot
+ * (e.g. "08.00 am to 09.00 am") is in the past or has already started
+ * relative to current IST time (Asia/Kolkata).
+ */
+export function isClassSlotInPast(
+  bookingDate: string,
+  timeSlot: string,
+  now: Date = new Date()
+): boolean {
+  if (!bookingDate) return true;
+  const { date: istToday, minutes: istMinutes } = getCurrentIstDateAndMinutes(now);
+  if (bookingDate < istToday) return true;
+  if (bookingDate > istToday) return false;
+  const range = parseTimeSlotMinutes(timeSlot);
+  if (!range) return false;
+  return range[0] <= istMinutes;
+}
+
 export const ATTENDANCE_OPTIONS: Array<"Present" | "Leave" | "Half day leave" | "Permission"> = [
   "Present",
   "Leave",
