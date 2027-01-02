@@ -875,7 +875,7 @@ export function AdmissionsClient({
                       type="button"
                       onClick={async () => {
                         const { downloadFeeReceiptPdf } = await import("@/lib/pdf");
-                        downloadFeeReceiptPdf(
+                        await downloadFeeReceiptPdf(
                           p,
                           selectedAdmission.courseName,
                           selectedAdmission.balance
