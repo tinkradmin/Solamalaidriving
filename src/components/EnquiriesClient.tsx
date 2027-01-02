@@ -125,6 +125,7 @@ export function EnquiriesClient({
 
   // Convert to admission modal
   const [convertOpen, setConvertOpen] = useState(false);
+  const [convName, setConvName] = useState("");
   const [convAddress, setConvAddress] = useState("Madurai");
   const [convEmail, setConvEmail] = useState("");
   const [convCourseId, setConvCourseId] = useState(courses[0]?.id || "");
@@ -498,7 +499,7 @@ export function EnquiriesClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fullName: selected.prospectName,
+          fullName: convName.trim() || selected.prospectName,
           mobile: selected.mobile,
           email: convEmail || selected.email || "",
           address: convAddress || selected.address || "Madurai",
@@ -1372,6 +1373,7 @@ export function EnquiriesClient({
                     disabled={selected.status === "Converted"}
                     onClick={() => {
                       const matched = courses.find((c) => c.name === selected.courseInterest) || courses[0];
+                      setConvName(selected.prospectName);
                       setConvAddress(selected.address || "Madurai");
                       setConvEmail(selected.email || "");
                       setConvCourseId(matched?.id || "");
@@ -1406,6 +1408,18 @@ export function EnquiriesClient({
                 <p className="font-body text-body-sm text-light-on-surface-variant">
                   Register no.: <strong className="font-mono">{formatMobileDisplay(selected.mobile)}</strong>
                 </p>
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-sm">Student Name</span>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={convName}
+                    onChange={(e) => setConvName(e.target.value)}
+                    placeholder="Enter student full name"
+                    className="rounded border border-light-outline-variant bg-light-surface-container-lowest font-body text-body-sm"
+                  />
+                </label>
                 <div className="grid grid-cols-2 gap-gutter-sm">
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-sm">Address</span>
