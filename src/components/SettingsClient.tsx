@@ -32,8 +32,8 @@ export function SettingsClient({
   initialUsers,
   remoteStorageMissing = false,
 }: SettingsClientProps) {
-  const isAdmin = user.role === "admin" || user.role === "owner";
-  const canManageAccounts = user.role === "manager" || user.role === "owner";
+  const isAdmin = user.role === "admin" || user.role === "manager";
+  const canManageAccounts = user.role === "owner";
   const [settings, setSettings] = useState<SchoolSettings>(initialSettings);
   const [courses, setCourses] = useState<CoursePackage[]>(initialCourses);
   const [users, setUsers] = useState<UserAccount[]>(initialUsers);

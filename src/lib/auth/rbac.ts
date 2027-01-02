@@ -67,33 +67,28 @@ const ADMIN_ACTIONS: CrmAction[] = [
   "audit:read",
 ];
 
-const MANAGER_ACTIONS: CrmAction[] = [
-  "dashboard:manager",
-  "admissions:read",
-  "admissions:edit",
-  "admissions:delete",
-  "payments:read",
-  "payments:create",
-  "classes:read",
-  "classes:complete",
-  "tracking:read",
-  "staff:read",
-  "staff:write",
-  "attendance:write",
-  "payroll:read",
-  "vehicles:read",
-  "vehicles:write",
-  "vehicles:status",
-  "vehicles:rc",
-  "vehicles:logs",
-  "accounts:read",
-  "accounts:write",
-];
-
 const ROLE_ACTIONS: Record<UserRole, Set<CrmAction>> = {
-  owner: new Set<CrmAction>([...ADMIN_ACTIONS, ...MANAGER_ACTIONS]),
   admin: new Set<CrmAction>(ADMIN_ACTIONS),
-  manager: new Set<CrmAction>(MANAGER_ACTIONS),
+  manager: new Set<CrmAction>([
+    ...ADMIN_ACTIONS,
+    "admissions:delete",
+    "staff:write",
+    "vehicles:write",
+    "vehicles:rc",
+  ]),
+  owner: new Set<CrmAction>([
+    "dashboard:manager",
+    "staff:read",
+    "staff:write",
+    "attendance:write",
+    "vehicles:read",
+    "vehicles:write",
+    "vehicles:status",
+    "vehicles:rc",
+    "vehicles:logs",
+    "accounts:read",
+    "accounts:write",
+  ]),
 };
 
 export function hasPermission(role: UserRole, action: CrmAction): boolean {
@@ -101,16 +96,16 @@ export function hasPermission(role: UserRole, action: CrmAction): boolean {
 }
 
 const ROUTE_ROLE_ACCESS: Array<{ prefix: string; roles: UserRole[] }> = [
-  { prefix: "/dashboard", roles: ["owner", "admin"] },
-  { prefix: "/enquiries", roles: ["owner", "admin"] },
-  { prefix: "/finance", roles: ["owner", "admin"] },
-  { prefix: "/settings", roles: ["owner", "admin", "manager"] },
-  { prefix: "/manager", roles: ["owner", "admin", "manager"] },
-  { prefix: "/admissions", roles: ["owner", "admin", "manager"] },
-  { prefix: "/classes", roles: ["owner", "admin", "manager"] },
-  { prefix: "/tracking", roles: ["owner", "admin", "manager"] },
-  { prefix: "/vehicles", roles: ["owner", "admin", "manager"] },
-  { prefix: "/reports", roles: ["owner", "admin", "manager"] },
+  { prefix: "/dashboard", roles: ["admin", "manager"] },
+  { prefix: "/enquiries", roles: ["admin", "manager"] },
+  { prefix: "/finance", roles: ["admin", "manager"] },
+  { prefix: "/admissions", roles: ["admin", "manager"] },
+  { prefix: "/classes", roles: ["admin", "manager"] },
+  { prefix: "/tracking", roles: ["admin", "manager"] },
+  { prefix: "/vehicles", roles: ["admin", "manager", "owner"] },
+  { prefix: "/reports", roles: ["admin", "manager", "owner"] },
+  { prefix: "/settings", roles: ["admin", "manager", "owner"] },
+  { prefix: "/manager", roles: ["admin", "manager"] },
 ];
 
 export function canRoleAccessRoute(role: UserRole, pathname: string): boolean {
@@ -120,5 +115,5 @@ export function canRoleAccessRoute(role: UserRole, pathname: string): boolean {
 }
 
 export function defaultHomeForRole(role: UserRole): string {
-  return role === "manager" ? "/manager" : "/dashboard";
+  return role === "owner" ? "/reports" : "/dashboard";
 }

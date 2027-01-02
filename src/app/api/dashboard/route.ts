@@ -54,7 +54,7 @@ export async function GET() {
     recentPayments: db.feePayments.slice(0, 8),
   };
 
-  if (auth.user.role === "admin" || auth.user.role === "owner") {
+  if (auth.user.role === "admin" || auth.user.role === "manager") {
     const openEnquiries = db.enquiries.filter(
       (e) =>
         e.status !== "Converted" &&

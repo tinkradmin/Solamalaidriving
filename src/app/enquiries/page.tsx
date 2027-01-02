@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function EnquiriesPage() {
   const user = await getCurrentSession();
   if (!user) redirect("/login");
-  if (user.role !== "admin" && user.role !== "owner") redirect("/manager");
+  if (user.role === "owner") redirect("/reports");
 
   const db = await readDb();
   return (

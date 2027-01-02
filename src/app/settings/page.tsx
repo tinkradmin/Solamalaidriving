@@ -13,8 +13,8 @@ export default async function SettingsPage() {
   if (!user) redirect("/login");
 
   const db = await readDb();
-  const canManageSettings = user.role === "admin" || user.role === "owner";
-  const canManageAccounts = user.role === "manager" || user.role === "owner";
+  const canManageSettings = user.role === "admin" || user.role === "manager";
+  const canManageAccounts = user.role === "owner";
   return (
     <SettingsClient
       user={user}

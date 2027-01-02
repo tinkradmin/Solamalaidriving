@@ -313,7 +313,7 @@ export function ReportsClient({
               <option value="classes">Classes &amp; Course Progress</option>
               <option value="vehicles">Vehicles &amp; Running Logs</option>
               <option value="tutors">Tutors &amp; Attendance</option>
-              {(user.role === "admin" || user.role === "owner") && (
+              {(user.role === "admin" || user.role === "manager" || user.role === "owner") && (
                 <>
                   <option value="enquiries">Enquiries</option>
                   <option value="finance">Income &amp; Expenses</option>
@@ -383,7 +383,7 @@ export function ReportsClient({
           </p>
         </article>
 
-        {user.role === "admin" || user.role === "owner" ? (
+        {user.role === "admin" || user.role === "manager" || user.role === "owner" ? (
           <article className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-xs">
             <p className="font-label text-label-md text-light-on-surface-variant">Enquiries &amp; cashflow</p>
             <p className="font-headline text-headline-lg text-light-on-surface tabular-nums">

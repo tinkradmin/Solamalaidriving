@@ -103,7 +103,10 @@ export async function GET(request: NextRequest) {
   const from = request.nextUrl.searchParams.get("from")?.trim() || "";
   const to = request.nextUrl.searchParams.get("to")?.trim() || "";
   const scope = request.nextUrl.searchParams.get("scope") || "all";
-  const isAdmin = auth.user.role === "admin" || auth.user.role === "owner";
+  const isAdmin =
+    auth.user.role === "admin" ||
+    auth.user.role === "manager" ||
+    auth.user.role === "owner";
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "Solamalai Driving School CRM";

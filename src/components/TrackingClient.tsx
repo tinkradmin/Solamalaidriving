@@ -708,7 +708,7 @@ export function TrackingClient({
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">LLR Status</span>
                     <select
-                      disabled={user.role !== "admin" && user.role !== "owner"}
+                      disabled={user.role !== "admin" && user.role !== "manager"}
                       value={llrStatus}
                       onChange={(e) => setLlrStatus(e.target.value as LlrStatus)}
                       className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
@@ -721,7 +721,7 @@ export function TrackingClient({
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">LLR Expiring date</span>
                     <input
-                      disabled={user.role !== "admin" && user.role !== "owner"}
+                      disabled={user.role !== "admin" && user.role !== "manager"}
                       type="date"
                       value={llrExpiryDate}
                       onChange={(e) => setLlrExpiryDate(e.target.value)}
@@ -732,7 +732,7 @@ export function TrackingClient({
                     <span className="font-label text-label-md text-light-on-surface">LLR Number</span>
                     <input
                       id="llr-number"
-                      disabled={user.role !== "admin" && user.role !== "owner"}
+                      disabled={user.role !== "admin" && user.role !== "manager"}
                       type="text"
                       value={llrNumber}
                       onChange={(e) => setLlrNumber(e.target.value)}
@@ -743,7 +743,7 @@ export function TrackingClient({
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">DL Scheduled date</span>
                     <input
-                      disabled={user.role !== "admin" && user.role !== "owner"}
+                      disabled={user.role !== "admin" && user.role !== "manager"}
                       type="date"
                       value={dlScheduledDate}
                       onChange={(e) => {
@@ -757,7 +757,7 @@ export function TrackingClient({
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">DL Status</span>
                     <select
-                      disabled={user.role !== "admin" && user.role !== "owner"}
+                      disabled={user.role !== "admin" && user.role !== "manager"}
                       value={dlStatus}
                       onChange={(e) => setDlStatus(e.target.value as DlStatus)}
                       className="rounded border border-light-outline-variant bg-light-surface-container-low font-body text-body-sm"
@@ -771,7 +771,7 @@ export function TrackingClient({
                   <label className="flex flex-col gap-gutter-xs">
                     <span className="font-label text-label-md text-light-on-surface">DL Number</span>
                     <input
-                      disabled={user.role !== "admin" && user.role !== "owner"}
+                      disabled={user.role !== "admin" && user.role !== "manager"}
                       type="text"
                       value={dlNumber}
                       onChange={(e) => setDlNumber(e.target.value)}
@@ -781,7 +781,7 @@ export function TrackingClient({
                   </label>
                 </div>
 
-                {(user.role === "admin" || user.role === "owner") && (
+                {(user.role === "admin" || user.role === "manager") && (
                   <>
                     <div className="p-gutter-sm rounded border border-dashed border-light-outline-variant bg-light-surface-container-low flex flex-col gap-gutter-xs">
                       <div className="flex items-center justify-between gap-gutter-sm">
