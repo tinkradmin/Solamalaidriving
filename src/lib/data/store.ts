@@ -317,6 +317,12 @@ function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
     db.fullDataClearedV2 = true;
     dirty = true;
   }
+  if (!db.vehiclesClearedV1) {
+    db.vehicles = [];
+    db.vehicleLogs = [];
+    db.vehiclesClearedV1 = true;
+    dirty = true;
+  }
   if (syncEnquiryFollowUpCycle(db, today)) {
     dirty = true;
   }

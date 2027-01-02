@@ -45,6 +45,7 @@ export interface CrmDatabase {
   enquiriesClearedV1?: boolean;
   admissionsClearedV1?: boolean;
   fullDataClearedV2?: boolean;
+  vehiclesClearedV1?: boolean;
 }
 
 export const DEFAULT_COURSES: CoursePackage[] = [
@@ -237,5 +238,6 @@ export function createSeedDatabase(): CrmDatabase {
     enquiriesClearedV1: true,
     admissionsClearedV1: true,
     fullDataClearedV2: true,
+    vehiclesClearedV1: true,
   };
 }
