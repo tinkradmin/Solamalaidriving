@@ -11,6 +11,7 @@ import {
   CourseProgress,
   FeePayment,
   PaymentMode,
+  SchoolSettings,
   Student,
 } from "@/types/crm";
 import {
@@ -28,6 +29,7 @@ interface AdmissionsClientProps {
   initialPayments: FeePayment[];
   progressList: CourseProgress[];
   bookings: ClassBooking[];
+  schoolSettings?: SchoolSettings;
 }
 
 export function AdmissionsClient({
@@ -38,6 +40,7 @@ export function AdmissionsClient({
   initialPayments,
   progressList,
   bookings,
+  schoolSettings,
 }: AdmissionsClientProps) {
   const [students, setStudents] = useState<Student[]>(initialStudents);
   const [admissions, setAdmissions] = useState<Admission[]>(initialAdmissions);
@@ -875,11 +878,13 @@ export function AdmissionsClient({
                       type="button"
                       onClick={async () => {
                         const { downloadFeeReceiptPdf } = await import("@/lib/pdf");
-                        await downloadFeeReceiptPdf(
-                          p,
-                          selectedAdmission.courseName,
-                          selectedAdmission.balance
-                        );
+                        await downloadFeeReceiptPdf({
+                          payment: p,
+                          admission: selectedAdmission,
+                          progress: selectedProgress,
+                          bookings: studentBookings,
+                          schoolSettings,
+                        });
                       }}
                       className="inline-flex items-center gap-1 px-gutter-xs py-1 rounded border border-light-outline-variant bg-light-surface-container-lowest font-label text-label-sm text-light-primary hover:bg-light-surface-container"
                     >

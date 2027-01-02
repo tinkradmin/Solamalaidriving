@@ -21,6 +21,7 @@ export default async function AdmissionsPage() {
       initialPayments={db.feePayments}
       progressList={db.courseProgress}
       bookings={db.classBookings}
+      schoolSettings={db.schoolSettings}
     />
   );
 }

@@ -1,10 +1,116 @@
 import { jsPDF } from "jspdf";
-import { FeePayment, PayrollRecord } from "@/types/crm";
+import {
+  Admission,
+  ClassBooking,
+  CourseProgress,
+  FeePayment,
+  PayrollRecord,
+  SchoolSettings,
+} from "@/types/crm";
 import { formatDateDisplay, formatMobileDisplay } from "@/lib/format";
 
-function formatPdfINR(amount: number): string {
+function formatAmountNumber(amount: number): string {
   const num = Number.isFinite(amount) ? Math.round(amount) : 0;
-  return `Rs. ${num.toLocaleString("en-IN")}`;
+  return num.toLocaleString("en-IN");
+}
+
+function formatPdfINR(amount: number): string {
+  return `Rs. ${formatAmountNumber(amount)}`;
+}
+
+const NAVY = { r: 11, g: 46, b: 89 }; // #0B2E59 single-color design
+const NAVY_DARK = { r: 15, g: 31, b: 56 };
+const NAVY_MUTED = { r: 74, g: 98, b: 130 };
+const NAVY_TINT = { r: 243, g: 246, b: 251 };
+const NAVY_BORDER = { r: 192, g: 205, b: 224 };
+
+function renderRupeePng(hexColor: string, bold: boolean): string | null {
+  if (typeof document === "undefined") return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 72;
+    canvas.height = 96;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = hexColor;
+    ctx.font = `${bold ? "700" : "500"} 74px "Segoe UI", "Roboto", Arial, sans-serif`;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("₹", 8, 76);
+    return canvas.toDataURL("image/png");
+  } catch {
+    return null;
+  }
+}
+
+function drawRupeeVector(
+  doc: jsPDF,
+  x: number,
+  baselineY: number,
+  fontSize: number
+) {
+  const h = fontSize * 0.68;
+  const w = fontSize * 0.44;
+  const topY = baselineY - h;
+  doc.setLineWidth(Math.max(0.6, fontSize * 0.08));
+  doc.line(x, topY, x + w, topY);
+  doc.line(x, topY + h * 0.3, x + w, topY + h * 0.3);
+  doc.line(x + w * 0.55, topY, x + w * 0.55, topY + h * 0.55);
+  doc.line(x, topY + h * 0.55, x + w * 0.55, topY + h * 0.55);
+  doc.line(x + w * 0.08, topY + h * 0.55, x + w * 0.78, baselineY);
+}
+
+function drawRupeeAmount(
+  doc: jsPDF,
+  amount: number,
+  x: number,
+  y: number,
+  options: {
+    fontSize: number;
+    bold?: boolean;
+    align?: "left" | "right";
+    rupeePng?: string | null;
+    color?: { r: number; g: number; b: number };
+  }
+) {
+  const {
+    fontSize,
+    bold = false,
+    align = "right",
+    rupeePng,
+    color = NAVY_DARK,
+  } = options;
+  const numText = formatAmountNumber(amount);
+  doc.setFont("helvetica", bold ? "bold" : "normal");
+  doc.setFontSize(fontSize);
+  doc.setTextColor(color.r, color.g, color.b);
+
+  const numWidth = doc.getTextWidth(numText);
+  const iconH = fontSize * 0.92;
+  const iconW = iconH * 0.75;
+  const gap = fontSize * 0.06;
+
+  if (align === "right") {
+    doc.text(numText, x, y, { align: "right" });
+    const symX = x - numWidth - gap - iconW;
+    const symY = y - fontSize * 0.74;
+    if (rupeePng) {
+      doc.addImage(rupeePng, "PNG", symX, symY, iconW, iconH);
+    } else {
+      doc.setDrawColor(color.r, color.g, color.b);
+      drawRupeeVector(doc, symX + 1, y, fontSize);
+    }
+  } else {
+    const symX = x;
+    const symY = y - fontSize * 0.74;
+    if (rupeePng) {
+      doc.addImage(rupeePng, "PNG", symX, symY, iconW, iconH);
+    } else {
+      doc.setDrawColor(color.r, color.g, color.b);
+      drawRupeeVector(doc, symX + 1, y, fontSize);
+    }
+    doc.text(numText, x + iconW + gap, y);
+  }
 }
 
 async function loadLogoDataUrl(): Promise<string | null> {
@@ -91,11 +197,11 @@ export function downloadPayslipPdf(record: PayrollRecord) {
   });
 
   y += 36;
-  doc.setFillColor(211, 243, 217);
+  doc.setFillColor(243, 246, 251);
   doc.rect(left, y - 18, 499, 32, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
-  doc.setTextColor(11, 74, 29);
+  doc.setTextColor(11, 46, 89);
   doc.text("NET PAYABLE", left + 10, y + 2);
   doc.text(formatPdfINR(record.netPayable), 460, y + 2);
 
@@ -112,220 +218,306 @@ export function downloadPayslipPdf(record: PayrollRecord) {
   doc.save(`Payslip_${record.staffName.replace(/\s+/g, "_")}_${record.periodMonth}.pdf`);
 }
 
-export async function downloadFeeReceiptPdf(
-  payment: FeePayment,
-  courseName: string,
-  balanceRemaining: number
-) {
+export interface FeeReceiptOptions {
+  payment: FeePayment;
+  admission: Admission;
+  progress?: CourseProgress;
+  bookings?: ClassBooking[];
+  schoolSettings?: SchoolSettings;
+}
+
+export async function downloadFeeReceiptPdf(input: FeeReceiptOptions) {
+  const { payment, admission, progress, bookings = [], schoolSettings } = input;
+
   const doc = new jsPDF({ unit: "pt", format: "a5" }); // 420 x 595 pt
   const pageWidth = 420;
-  const margin = 28;
-  const contentWidth = pageWidth - margin * 2; // 364 pt
-  const rightEdge = pageWidth - margin; // 392 pt
+  const margin = 24;
+  const contentWidth = pageWidth - margin * 2; // 372 pt
+  const rightEdge = pageWidth - margin; // 396 pt
 
-  const logoDataUrl = await loadLogoDataUrl();
+  const [logoDataUrl] = await Promise.all([loadLogoDataUrl()]);
+  const rupeeBoldNavy = renderRupeePng("#0B2E59", true);
+  const rupeeNormalNavy = renderRupeePng("#0F1F38", false);
+  const rupeeWhite = renderRupeePng("#FFFFFF", true);
 
-  // Outer receipt border frame
-  doc.setDrawColor(213, 220, 232);
-  doc.setLineWidth(0.75);
-  doc.roundedRect(14, 14, pageWidth - 28, 567, 6, 6, "S");
+  const schoolName = (schoolSettings?.schoolName || "Solamalai Driving School").toUpperCase();
+  const branchLine = `${schoolSettings?.branchName || "Madurai Main"} · RTO ${schoolSettings?.rtoCode || "TN 58"}`;
+  const contactPhone = schoolSettings?.phone || "+91 94430 11200";
+  const schoolAddress =
+    schoolSettings?.address || "Bypass Road, Madurai Main, Tamil Nadu 625010";
 
-  // Top crimson ribbon + Royal Navy header
-  doc.setFillColor(185, 28, 43); // #B91C2B
-  doc.rect(14, 14, pageWidth - 28, 4, "F");
+  // Single-color Royal Navy outer border frame
+  doc.setDrawColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.setLineWidth(1);
+  doc.roundedRect(12, 12, pageWidth - 24, 571, 6, 6, "S");
 
-  doc.setFillColor(11, 46, 89); // #0B2E59
-  doc.rect(14, 18, pageWidth - 28, 72, "F");
+  // Single-color Royal Navy Header Banner
+  doc.setFillColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.rect(12, 12, pageWidth - 24, 68, "F");
 
   if (logoDataUrl) {
     doc.setFillColor(255, 255, 255);
-    doc.roundedRect(margin, 29, 134, 46, 4, 4, "F");
-    doc.addImage(logoDataUrl, "PNG", margin + 6, 36, 122, 32);
+    doc.roundedRect(margin, 22, 130, 44, 4, 4, "F");
+    // 1104:288 aspect ratio -> 115 x 30 pt
+    doc.addImage(logoDataUrl, "PNG", margin + 7.5, 29, 115, 30);
   } else {
     doc.setTextColor(255, 255, 255);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(14);
-    doc.text("SOLAMALAI DRIVING SCHOOL", margin, 48);
+    doc.setFontSize(13);
+    doc.text(schoolName, margin, 42);
   }
 
-  // Right-aligned header details
+  // Right side of Header: Official Fee Receipt pill + branch + contact number
   doc.setFillColor(255, 255, 255);
-  doc.roundedRect(rightEdge - 134, 28, 134, 19, 9, 9, "F");
-  doc.setTextColor(11, 46, 89);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.text("OFFICIAL FEE RECEIPT", rightEdge - 67, 40.5, { align: "center" });
-
-  doc.setTextColor(226, 232, 240);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text("Madurai Main · RTO TN 58", rightEdge, 60, { align: "right" });
-  doc.text("Helpline: +91 94430 11200", rightEdge, 72, { align: "right" });
-
-  // Metadata card (Receipt No, Payment Date, Payment Status Pill)
-  let y = 108;
-  doc.setFillColor(244, 247, 252);
-  doc.setDrawColor(213, 220, 232);
-  doc.roundedRect(margin, y, contentWidth, 48, 5, 5, "FD");
-
-  doc.setTextColor(100, 116, 139);
+  doc.roundedRect(rightEdge - 134, 21, 134, 17, 8.5, 8.5, "F");
+  doc.setTextColor(NAVY.r, NAVY.g, NAVY.b);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
-  doc.text("RECEIPT NUMBER", margin + 12, y + 16);
-  doc.text("PAYMENT DATE", margin + 165, y + 16);
-  doc.text("FEE STATUS", rightEdge - 12, y + 16, { align: "right" });
+  doc.text("OFFICIAL FEE RECEIPT", rightEdge - 67, 32, { align: "center" });
 
-  doc.setTextColor(15, 23, 42);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.text(payment.receiptNumber, margin + 12, y + 34);
+  doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.text(branchLine, rightEdge, 50, { align: "right" });
+  doc.setFont("helvetica", "bold");
+  doc.text(`Ph: ${contactPhone}`, rightEdge, 62, { align: "right" });
+
+  // Receipt Meta Bar (Receipt No, Payment Date, Status)
+  let y = 92;
+  doc.setFillColor(NAVY_TINT.r, NAVY_TINT.g, NAVY_TINT.b);
+  doc.setDrawColor(NAVY_BORDER.r, NAVY_BORDER.g, NAVY_BORDER.b);
+  doc.setLineWidth(0.75);
+  doc.roundedRect(margin, y, contentWidth, 38, 4, 4, "FD");
+
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7);
+  doc.text("RECEIPT NO.", margin + 10, y + 13);
+  doc.text("PAYMENT DATE", margin + 150, y + 13);
+  doc.text("STATUS", rightEdge - 10, y + 13, { align: "right" });
+
+  doc.setTextColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
-  doc.text(formatDateDisplay(payment.paymentDate), margin + 165, y + 34);
+  doc.text(payment.receiptNumber, margin + 10, y + 28);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.text(formatDateDisplay(payment.paymentDate), margin + 150, y + 28);
 
-  const isPaidFull = balanceRemaining <= 0;
-  doc.setFillColor(isPaidFull ? 220 : 254, isPaidFull ? 252 : 243, isPaidFull ? 231 : 199);
-  doc.roundedRect(rightEdge - 84, y + 22, 72, 16, 8, 8, "F");
-  doc.setTextColor(isPaidFull ? 22 : 146, isPaidFull ? 101 : 64, isPaidFull ? 52 : 14);
+  const isPaidFull = admission.balance <= 0;
+  doc.setFillColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.roundedRect(rightEdge - 82, y + 17, 72, 15, 7.5, 7.5, "F");
+  doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.text(isPaidFull ? "FULLY PAID" : "PARTIAL PAID", rightEdge - 48, y + 32.5, {
+  doc.setFontSize(7);
+  doc.text(isPaidFull ? "FULLY PAID" : "PARTIAL PAID", rightEdge - 46, y + 27, {
     align: "center",
   });
 
-  // Student & Course Details 2-column Card
-  y += 64;
+  // Student & Course Details Card (2 Columns)
+  y += 46;
   doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(213, 220, 232);
-  doc.roundedRect(margin, y, contentWidth, 84, 5, 5, "FD");
+  doc.setDrawColor(NAVY_BORDER.r, NAVY_BORDER.g, NAVY_BORDER.b);
+  doc.roundedRect(margin, y, contentWidth, 64, 4, 4, "FD");
+  doc.line(margin + contentWidth / 2, y + 8, margin + contentWidth / 2, y + 56);
 
-  // Middle vertical divider inside student card
-  doc.line(margin + contentWidth / 2, y + 10, margin + contentWidth / 2, y + 74);
+  const c1 = margin + 10;
+  const c2 = margin + contentWidth / 2 + 10;
 
-  const col1X = margin + 12;
-  const col2X = margin + contentWidth / 2 + 12;
-
-  doc.setTextColor(100, 116, 139);
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(7.5);
-  doc.text("STUDENT NAME", col1X, y + 17);
-  doc.text("REGISTER NO.", col1X, y + 51);
-  doc.text("COURSE PACKAGE", col2X, y + 17);
-  doc.text("PAYMENT MODE", col2X, y + 51);
+  doc.setFontSize(7);
+  doc.text("STUDENT NAME", c1, y + 14);
+  doc.text("REGISTER / MOBILE NO.", c1, y + 40);
+  doc.text("COURSE PACKAGE", c2, y + 14);
+  doc.text("PAYMENT MODE & REF", c2, y + 40);
 
-  doc.setTextColor(15, 23, 42);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10.5);
-  doc.text(payment.studentName.slice(0, 26), col1X, y + 32);
-  doc.text(courseName.slice(0, 24), col2X, y + 32);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  doc.text(formatMobileDisplay(payment.registerNumber), col1X, y + 66);
-  doc.text(payment.paymentMode, col2X, y + 66);
-
-  // Payment Breakdown Table
-  y += 102;
-  doc.setFillColor(11, 46, 89);
-  doc.rect(margin, y, contentWidth, 24, "F");
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.5);
-  doc.text("DESCRIPTION", margin + 12, y + 15);
-  doc.text("REFERENCE", margin + 188, y + 15);
-  doc.text("AMOUNT", rightEdge - 12, y + 15, { align: "right" });
-
-  // Item row
-  y += 24;
-  doc.setFillColor(249, 250, 252);
-  doc.setDrawColor(213, 220, 232);
-  doc.rect(margin, y, contentWidth, 34, "FD");
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(NAVY_DARK.r, NAVY_DARK.g, NAVY_DARK.b);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
-  doc.text(`Course Fee - ${courseName}`, margin + 12, y + 20);
+  doc.text(payment.studentName.slice(0, 26), c1, y + 26);
+  doc.text(admission.courseName.slice(0, 26), c2, y + 26);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text((payment.referenceNumber || "-").slice(0, 18), margin + 188, y + 20);
-  doc.setTextColor(15, 23, 42);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
-  doc.text(formatPdfINR(payment.amount), rightEdge - 12, y + 20, { align: "right" });
+  doc.text(formatMobileDisplay(payment.registerNumber), c1, y + 52);
+  const modeRef = payment.referenceNumber
+    ? `${payment.paymentMode} (${payment.referenceNumber.slice(0, 14)})`
+    : payment.paymentMode;
+  doc.text(modeRef.slice(0, 28), c2, y + 52);
 
-  // Remarks row
-  y += 34;
-  doc.setFillColor(255, 255, 255);
-  doc.rect(margin, y, contentWidth, 28, "FD");
-  doc.setTextColor(100, 116, 139);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.text("Remarks:", margin + 12, y + 17);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(51, 65, 85);
-  doc.setFontSize(8.5);
-  doc.text((payment.remarks || "Admission / Tuition Fee Payment").slice(0, 56), margin + 56, y + 17);
+  // Class Details Strip (Theory / Simulator / On-Road + Bookings + LLR/DL)
+  y += 72;
+  doc.setFillColor(NAVY_TINT.r, NAVY_TINT.g, NAVY_TINT.b);
+  doc.setDrawColor(NAVY_BORDER.r, NAVY_BORDER.g, NAVY_BORDER.b);
+  doc.roundedRect(margin, y, contentWidth, 44, 4, 4, "FD");
 
-  // Totals Highlight Cards (Amount Paid + Remaining Balance)
-  y += 44;
-  const halfBoxW = (contentWidth - 10) / 2;
-
-  // Paid Card
-  doc.setFillColor(236, 253, 245); // #ECFDF5
-  doc.setDrawColor(16, 185, 129); // #10B981
-  doc.roundedRect(margin, y, halfBoxW, 50, 5, 5, "FD");
-  doc.setTextColor(6, 95, 70);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.text("AMOUNT PAID", margin + 12, y + 17);
-  doc.setFontSize(14);
-  doc.text(formatPdfINR(payment.amount), margin + 12, y + 38);
-
-  // Balance Card
-  const balX = margin + halfBoxW + 10;
-  if (isPaidFull) {
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(balX, y, halfBoxW, 50, 5, 5, "FD");
-    doc.setTextColor(71, 85, 105);
-  } else {
-    doc.setFillColor(255, 251, 235);
-    doc.setDrawColor(245, 158, 11);
-    doc.roundedRect(balX, y, halfBoxW, 50, 5, 5, "FD");
-    doc.setTextColor(146, 64, 14);
-  }
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.text("REMAINING BALANCE", balX + 12, y + 17);
-  doc.setFontSize(14);
-  doc.text(formatPdfINR(balanceRemaining), balX + 12, y + 38);
-
-  // Bottom Footer & Signature Section
-  const footerTop = 486;
-  doc.setDrawColor(213, 220, 232);
-  doc.line(margin, footerTop, rightEdge, footerTop);
-
-  doc.setTextColor(71, 85, 105);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.text(`Recorded by: ${payment.recordedBy}`, margin, footerTop + 18);
-  doc.text("Bypass Road, Madurai Main, TN 625010", margin, footerTop + 31);
-  doc.text("Thank you for learning with Solamalai Driving School.", margin, footerTop + 44);
-
-  // Signature line on right
-  doc.setDrawColor(148, 163, 184);
-  doc.line(rightEdge - 118, footerTop + 34, rightEdge, footerTop + 34);
+  doc.setTextColor(NAVY.r, NAVY.g, NAVY.b);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text("Authorised Signatory", rightEdge - 59, footerTop + 46, { align: "center" });
+  doc.text("CLASS DETAILS & TRAINING PROGRESS", margin + 10, y + 13);
 
+  const thDone = progress?.theoryCompleted ?? 0;
+  const thReq = progress?.theoryRequired ?? 3;
+  const simDone = progress?.simulatorCompleted ?? 0;
+  const simReq = progress?.simulatorRequired ?? 6;
+  const onDone = progress?.onroadCompleted ?? 0;
+  const onReq = progress?.onroadRequired ?? 10;
+  const totalScheduled = bookings.filter(
+    (b) => b.status === "Scheduled" || b.status === "Rescheduled"
+  ).length;
+
+  doc.setTextColor(NAVY_DARK.r, NAVY_DARK.g, NAVY_DARK.b);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.text(
+    `Theory: ${thDone}/${thReq}   |   Simulator: ${simDone}/${simReq}   |   On-Road: ${onDone}/${onReq}`,
+    margin + 10,
+    y + 26
+  );
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
+  doc.setFontSize(7.5);
+  doc.text(
+    `Scheduled Slots: ${totalScheduled}   |   LLR: ${progress?.llrStatus || "Not Applied"}   |   DL: ${progress?.dlStatus || "Not Eligible"}`,
+    margin + 10,
+    y + 37
+  );
+
+  // Full Course Fee Breakdown Table
+  y += 52;
+  doc.setFillColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.rect(margin, y, contentWidth, 21, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.text("COURSE FEE & PAYMENT DETAILS", margin + 10, y + 13.5);
+  doc.text("AMOUNT", rightEdge - 10, y + 13.5, { align: "right" });
+
+  const feeRows: Array<{ label: string; amount: number; bold?: boolean }> = [
+    { label: `Course Package Fee (${admission.courseName})`, amount: admission.courseFee },
+    { label: "Discount Allowed (-)", amount: admission.discount },
+    { label: "Net Course Fee Payable", amount: admission.totalPayable, bold: true },
+    { label: `Current Receipt Paid (${payment.paymentMode})`, amount: payment.amount, bold: true },
+    { label: "Total Fee Paid to Date", amount: admission.amountPaid },
+  ];
+
+  y += 21;
+  feeRows.forEach((row, idx) => {
+    const rowH = 20;
+    if (idx % 2 === 1) {
+      doc.setFillColor(NAVY_TINT.r, NAVY_TINT.g, NAVY_TINT.b);
+    } else {
+      doc.setFillColor(255, 255, 255);
+    }
+    doc.setDrawColor(NAVY_BORDER.r, NAVY_BORDER.g, NAVY_BORDER.b);
+    doc.rect(margin, y, contentWidth, rowH, "FD");
+
+    doc.setTextColor(NAVY_DARK.r, NAVY_DARK.g, NAVY_DARK.b);
+    doc.setFont("helvetica", row.bold ? "bold" : "normal");
+    doc.setFontSize(8.5);
+    doc.text(row.label, margin + 10, y + 13);
+
+    drawRupeeAmount(doc, row.amount, rightEdge - 10, y + 13, {
+      fontSize: 8.5,
+      bold: row.bold,
+      align: "right",
+      rupeePng: row.bold ? rupeeBoldNavy : rupeeNormalNavy,
+      color: row.bold ? NAVY : NAVY_DARK,
+    });
+
+    y += rowH;
+  });
+
+  // Remarks Strip
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(NAVY_BORDER.r, NAVY_BORDER.g, NAVY_BORDER.b);
+  doc.rect(margin, y, contentWidth, 21, "FD");
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("Remarks:", margin + 10, y + 13.5);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(NAVY_DARK.r, NAVY_DARK.g, NAVY_DARK.b);
+  doc.text(
+    (payment.remarks || "Admission / Course Fee Payment").slice(0, 56),
+    margin + 52,
+    y + 13.5
+  );
+
+  // Highlight Summary Boxes (Single-Color Royal Navy Theme)
+  y += 29;
+  const halfW = (contentWidth - 10) / 2;
+
+  // Box 1: Amount Paid (Solid Navy)
+  doc.setFillColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.setDrawColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.roundedRect(margin, y, halfW, 44, 4, 4, "FD");
+  doc.setTextColor(226, 232, 240);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("THIS RECEIPT AMOUNT PAID", margin + 10, y + 14);
+  drawRupeeAmount(doc, payment.amount, margin + 10, y + 34, {
+    fontSize: 13,
+    bold: true,
+    align: "left",
+    rupeePng: rupeeWhite,
+    color: { r: 255, g: 255, b: 255 },
+  });
+
+  // Box 2: Remaining Balance (Tinted Navy Outline)
+  const balX = margin + halfW + 10;
+  doc.setFillColor(NAVY_TINT.r, NAVY_TINT.g, NAVY_TINT.b);
+  doc.setDrawColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.roundedRect(balX, y, halfW, 44, 4, 4, "FD");
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("REMAINING COURSE BALANCE", balX + 10, y + 14);
+  drawRupeeAmount(doc, admission.balance, balX + 10, y + 34, {
+    fontSize: 13,
+    bold: true,
+    align: "left",
+    rupeePng: rupeeBoldNavy,
+    color: NAVY,
+  });
+
+  // Signature Section (Customer Signature + Authorised Signatory)
+  const sigY = 508;
+  doc.setDrawColor(NAVY_BORDER.r, NAVY_BORDER.g, NAVY_BORDER.b);
+  doc.line(margin, 474, rightEdge, 474);
+
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text(`Recorded by: ${payment.recordedBy}`, margin, 486);
+  doc.text(`Contact: ${contactPhone}`, rightEdge, 486, { align: "right" });
+
+  // Customer Signature (Left)
+  doc.setDrawColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.setLineWidth(0.7);
+  doc.line(margin, sigY + 18, margin + 125, sigY + 18);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.setTextColor(NAVY.r, NAVY.g, NAVY.b);
+  doc.text("Customer Signature", margin + 62.5, sigY + 29, { align: "center" });
+
+  // Authorised Signatory (Right)
+  doc.line(rightEdge - 125, sigY + 18, rightEdge, sigY + 18);
+  doc.text("Authorised Signatory", rightEdge - 62.5, sigY + 29, { align: "center" });
+
+  // Footer school address & contact line
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
-  doc.setTextColor(148, 163, 184);
+  doc.setTextColor(NAVY_MUTED.r, NAVY_MUTED.g, NAVY_MUTED.b);
   doc.text(
-    "This is a computer-generated official fee receipt.",
+    `${schoolSettings?.schoolName || "Solamalai Driving School"} · ${schoolAddress} · ${contactPhone}`,
     pageWidth / 2,
     562,
+    { align: "center" }
+  );
+  doc.text(
+    "This is an official computer-generated fee receipt.",
+    pageWidth / 2,
+    573,
     { align: "center" }
   );
 
