@@ -20,7 +20,6 @@ import {
   Vehicle,
   VehicleLog,
 } from "@/types/crm";
-import { currentMonthKey, todayIsoDate } from "@/lib/format";
 
 export interface CrmDatabase {
   users: UserAccount[];
@@ -45,6 +44,7 @@ export interface CrmDatabase {
   auditLogs: AuditLogEntry[];
   enquiriesClearedV1?: boolean;
   admissionsClearedV1?: boolean;
+  fullDataClearedV2?: boolean;
 }
 
 export const DEFAULT_COURSES: CoursePackage[] = [
@@ -112,9 +112,6 @@ export const AVENUES_MANAGER_ACCOUNT: UserAccount = {
 };
 
 export function createSeedDatabase(): CrmDatabase {
-  const today = todayIsoDate();
-  const month = currentMonthKey();
-
   const users: UserAccount[] = [
     {
       id: "usr-admin-1",
@@ -157,118 +154,11 @@ export function createSeedDatabase(): CrmDatabase {
 
   const courses: CoursePackage[] = DEFAULT_COURSES.map((c) => ({ ...c }));
 
-  const staff: StaffMember[] = [
-    {
-      id: "stf-1",
-      fullName: "Ramesh Babu",
-      designation: "Branch Manager",
-      isTutor: false,
-      mobile: "9842177410",
-      email: "ramesh@solamalaidrivingschool.in",
-      joiningDate: "2022-04-10",
-      baseSalary: 28000,
-      status: "Active",
-    },
-    {
-      id: "stf-2",
-      fullName: "Senthil Nathan",
-      designation: "Senior Instructor",
-      isTutor: true,
-      mobile: "9789033104",
-      email: "senthil@solamalaidrivingschool.in",
-      joiningDate: "2021-08-15",
-      baseSalary: 22500,
-      status: "Active",
-    },
-    {
-      id: "stf-3",
-      fullName: "Kavitha Devi",
-      designation: "Simulator & Theory Instructor",
-      isTutor: true,
-      mobile: "9443288120",
-      email: "kavitha@solamalaidrivingschool.in",
-      joiningDate: "2023-01-20",
-      baseSalary: 19200,
-      status: "Active",
-    },
-    {
-      id: "stf-4",
-      fullName: "Muruganandam P",
-      designation: "Two-Wheeler & LMV Instructor",
-      isTutor: true,
-      mobile: "9894155320",
-      email: "murugan@solamalaidrivingschool.in",
-      joiningDate: "2023-06-05",
-      baseSalary: 18500,
-      status: "Active",
-    },
-  ];
+  const staff: StaffMember[] = [];
 
-  const attendance: StaffAttendanceRecord[] = [
-    {
-      id: "att-1",
-      staffId: "stf-1",
-      staffName: "Ramesh Babu",
-      designation: "Branch Manager",
-      attendanceDate: today,
-      status: "Present",
-      checkIn: "08:30",
-      checkOut: "",
-      remarks: "",
-    },
-    {
-      id: "att-2",
-      staffId: "stf-2",
-      staffName: "Senthil Nathan",
-      designation: "Senior Instructor",
-      attendanceDate: today,
-      status: "Present",
-      checkIn: "07:00",
-      checkOut: "",
-      remarks: "",
-    },
-    {
-      id: "att-3",
-      staffId: "stf-3",
-      staffName: "Kavitha Devi",
-      designation: "Simulator & Theory Instructor",
-      attendanceDate: today,
-      status: "Leave",
-      checkIn: "",
-      checkOut: "",
-      remarks: "Casual leave approved",
-    },
-    {
-      id: "att-4",
-      staffId: "stf-4",
-      staffName: "Muruganandam P",
-      designation: "Two-Wheeler & LMV Instructor",
-      attendanceDate: today,
-      status: "Present",
-      checkIn: "07:15",
-      checkOut: "",
-      remarks: "",
-    },
-  ];
+  const attendance: StaffAttendanceRecord[] = [];
 
-  const payroll: PayrollRecord[] = staff.map((s) => ({
-    id: `pay-${s.id}-${month}`,
-    staffId: s.id,
-    staffName: s.fullName,
-    designation: s.designation,
-    periodMonth: month,
-    baseSalary: s.baseSalary,
-    workingDays: 26,
-    presentDays: s.id === "stf-3" ? 25 : 26,
-    incentives: s.id === "stf-2" ? 1000 : 0,
-    deductions: 0,
-    advances: 0,
-    netPayable:
-      s.id === "stf-3"
-        ? Math.round((s.baseSalary * 25) / 26)
-        : s.baseSalary + (s.id === "stf-2" ? 1000 : 0),
-    status: "Draft",
-  }));
+  const payroll: PayrollRecord[] = [];
 
   const enquiries: Enquiry[] = [];
 
@@ -282,81 +172,9 @@ export function createSeedDatabase(): CrmDatabase {
 
   const feePayments: FeePayment[] = [];
 
-  const vehicles: Vehicle[] = [
-    {
-      id: "veh-1",
-      registrationNumber: "TN 58 BX 4920",
-      model: "Maruti Swift",
-      vehicleType: "LMV Car",
-      status: "Active",
-      currentOdometer: 48240,
-      assignedTutorId: "stf-2",
-      assignedTutorName: "Senthil Nathan",
-      insuranceExpiry: "2027-03-15",
-      permitExpiry: "2027-06-30",
-    },
-    {
-      id: "veh-2",
-      registrationNumber: "TN 58 CD 1184",
-      model: "Hyundai i10",
-      vehicleType: "LMV Car",
-      status: "Active",
-      currentOdometer: 36180,
-      assignedTutorId: "stf-4",
-      assignedTutorName: "Muruganandam P",
-      insuranceExpiry: "2027-05-10",
-      permitExpiry: "2027-08-20",
-    },
-    {
-      id: "veh-3",
-      registrationNumber: "TN 58 AQ 7702",
-      model: "Maruti WagonR",
-      vehicleType: "LMV Car",
-      status: "In service",
-      currentOdometer: 62910,
-      assignedTutorId: undefined,
-      assignedTutorName: "Unassigned",
-      insuranceExpiry: "2027-01-28",
-      permitExpiry: "2027-04-12",
-    },
-  ];
+  const vehicles: Vehicle[] = [];
 
-  const vehicleLogs: VehicleLog[] = [
-    {
-      id: "vlog-1",
-      vehicleId: "veh-1",
-      registrationNumber: "TN 58 BX 4920",
-      model: "Maruti Swift",
-      logDate: today,
-      driverStaffId: "stf-2",
-      driverName: "Senthil Nathan",
-      startOdometer: 48156,
-      endOdometer: 48240,
-      distanceKm: 84,
-      purpose: "Morning & afternoon LMV road sessions",
-      fuelLiters: 0,
-      fuelCost: 0,
-      maintenanceNote: "",
-      remarks: "Smooth clutch operation",
-    },
-    {
-      id: "vlog-2",
-      vehicleId: "veh-2",
-      registrationNumber: "TN 58 CD 1184",
-      model: "Hyundai i10",
-      logDate: today,
-      driverStaffId: "stf-4",
-      driverName: "Muruganandam P",
-      startOdometer: 36118,
-      endOdometer: 36180,
-      distanceKm: 62,
-      purpose: "On-road city traffic sessions",
-      fuelLiters: 22.5,
-      fuelCost: 2400,
-      maintenanceNote: "",
-      remarks: "Full tank refuelled",
-    },
-  ];
+  const vehicleLogs: VehicleLog[] = [];
 
   const classBookings: ClassBooking[] = [];
 
@@ -364,19 +182,7 @@ export function createSeedDatabase(): CrmDatabase {
 
   const documents: StudentDocument[] = [];
 
-  const incomeExpenses: IncomeExpenseEntry[] = [
-    {
-      id: "fin-2",
-      transactionType: "expense",
-      category: "Fuel",
-      amount: 2400,
-      transactionDate: today,
-      paymentMode: "Cash",
-      referenceNumber: "FUEL-441",
-      description: "Fuel · TN 58 CD 1184",
-      createdBy: "Ramesh Babu",
-    },
-  ];
+  const incomeExpenses: IncomeExpenseEntry[] = [];
 
   const reminderTemplates: ReminderTemplate[] = [
     {
@@ -405,18 +211,7 @@ export function createSeedDatabase(): CrmDatabase {
     },
   ];
 
-  const auditLogs: AuditLogEntry[] = [
-    {
-      id: "aud-1",
-      actorName: "Meenakshi Sundaram",
-      actorRole: "admin",
-      action: "CONVERT_ENQUIRY",
-      entityType: "admission",
-      entityId: "adm-2",
-      details: "Converted Deepak Rajendran (9894210344) to LMV Car admission",
-      createdAt: new Date().toISOString(),
-    },
-  ];
+  const auditLogs: AuditLogEntry[] = [];
 
   return {
     users,
@@ -441,5 +236,6 @@ export function createSeedDatabase(): CrmDatabase {
     auditLogs,
     enquiriesClearedV1: true,
     admissionsClearedV1: true,
+    fullDataClearedV2: true,
   };
 }

@@ -291,6 +291,32 @@ function normalizeLoadedDb(db: CrmDatabase, today: string): boolean {
     db.admissionsClearedV1 = true;
     dirty = true;
   }
+  if (!db.fullDataClearedV2) {
+    db.enquiries = [];
+    db.followUps = [];
+    db.messageLogs = [];
+    db.students = [];
+    db.admissions = [];
+    db.feePayments = [];
+    db.courseProgress = [];
+    db.classBookings = [];
+    db.documents = [];
+    db.staff = [];
+    db.attendance = [];
+    db.payroll = [];
+    db.vehicleLogs = [];
+    db.incomeExpenses = [];
+    db.vehicles = db.vehicles.map((v) => ({
+      ...v,
+      assignedTutorId: undefined,
+      assignedTutorName: "Unassigned",
+    }));
+    db.auditLogs = db.auditLogs.filter((a) => a.action === "DELETE_USER_ACCOUNT");
+    db.enquiriesClearedV1 = true;
+    db.admissionsClearedV1 = true;
+    db.fullDataClearedV2 = true;
+    dirty = true;
+  }
   if (syncEnquiryFollowUpCycle(db, today)) {
     dirty = true;
   }
