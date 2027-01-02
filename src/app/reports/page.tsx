@@ -14,6 +14,14 @@ export default async function ReportsPage() {
   const db = await readDb();
   const today = todayIsoDate();
   const monthStart = `${today.slice(0, 7)}-01`;
+  const admissionsWithStudent = db.admissions.map((adm) => {
+    const stu = db.students.find((s) => s.id === adm.studentId);
+    return {
+      ...adm,
+      studentName: stu?.fullName || "",
+      registerNumber: stu?.registerNumber || "",
+    };
+  });
 
   return (
     <ReportsClient
@@ -21,7 +29,7 @@ export default async function ReportsPage() {
       today={today}
       monthStart={monthStart}
       enquiries={db.enquiries}
-      admissions={db.admissions}
+      admissions={admissionsWithStudent}
       payments={db.feePayments}
       bookings={db.classBookings}
       vehicles={db.vehicles}
