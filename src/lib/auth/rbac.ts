@@ -8,6 +8,7 @@ export type CrmAction =
   | "admissions:read"
   | "admissions:write"
   | "admissions:edit"
+  | "admissions:delete"
   | "payments:read"
   | "payments:create"
   | "payments:delete"
@@ -70,6 +71,7 @@ const ROLE_ACTIONS: Record<UserRole, Set<CrmAction>> = {
     "dashboard:manager",
     "admissions:read",
     "admissions:edit",
+    "admissions:delete",
     "payments:read",
     "payments:create",
     "classes:read",

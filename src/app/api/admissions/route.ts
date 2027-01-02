@@ -148,7 +148,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireApiPermission("admissions:edit");
+  const auth = await requireApiPermission("admissions:delete");
   if (!auth.ok) return auth.response;
 
   try {
