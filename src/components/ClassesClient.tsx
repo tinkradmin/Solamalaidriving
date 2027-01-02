@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SessionUser } from "@/lib/auth/session";
@@ -43,6 +44,7 @@ export function ClassesClient({
   tutors,
   vehicles,
 }: ClassesClientProps) {
+  const router = useRouter();
   const [bookings, setBookings] = useState<ClassBooking[]>(initialBookings);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | ClassType>("all");
@@ -51,6 +53,12 @@ export function ClassesClient({
   const [dateFilter, setDateFilter] = useState<string>(today);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setBookings(initialBookings);
+  }, [initialBookings]);
 
   useEffect(() => {
     if (!scheduleOpen) return;
@@ -367,11 +375,15 @@ export function ClassesClient({
     );
     setRemarks("");
     setScheduleOpen(false);
+    router.refresh();
   }
 
   async function handleUpdateStatus(bookingId: string, status: BookingStatus) {
+    if (busyBookingId === bookingId) return;
     const previousBooking = bookings.find((b) => b.id === bookingId);
     if (!previousBooking || previousBooking.status === status) return;
+    setStatusError(null);
+    setBusyBookingId(bookingId);
     setBookings((prev) =>
       prev.map((b) => (b.id === bookingId ? { ...b, status } : b))
     );
@@ -386,15 +398,25 @@ export function ClassesClient({
         setBookings((prev) =>
           prev.map((b) => (b.id === bookingId ? data.booking : b))
         );
+        setBookToast(
+          status === "Cancelled"
+            ? `Cancelled ${data.booking.studentName}'s ${data.booking.classType} slot (${data.booking.timeSlot}).`
+            : `Marked ${data.booking.studentName}'s ${data.booking.classType} session as ${status}.`
+        );
+        router.refresh();
       } else {
         setBookings((prev) =>
           prev.map((b) => (b.id === bookingId ? previousBooking : b))
         );
+        setStatusError(data.error || "Unable to update class status.");
       }
     } catch {
       setBookings((prev) =>
         prev.map((b) => (b.id === bookingId ? previousBooking : b))
       );
+      setStatusError("Network error while updating class status.");
+    } finally {
+      setBusyBookingId(null);
     }
   }
 
@@ -481,6 +503,14 @@ export function ClassesClient({
         </button>
       </section>
 
+      {statusError && (
+        <p
+          role="alert"
+          className="animate-fade-slide-up rounded border border-red-300 bg-red-50 px-gutter-md py-gutter-sm font-label text-label-md text-red-900"
+        >
+          {statusError}
+        </p>
+      )}
       {bookToast && (
         <p
           role="status"
@@ -733,16 +763,18 @@ export function ClassesClient({
                             <>
                               <button
                                 type="button"
+                                disabled={busyBookingId === b.id}
                                 onClick={() => handleUpdateStatus(b.id, "Completed")}
-                                className="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container transition-colors"
+                                className="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:bg-light-primary-container disabled:opacity-50 transition-colors"
                               >
                                 Complete
                               </button>
                               {user.role === "admin" && (
                                 <button
                                   type="button"
+                                  disabled={busyBookingId === b.id}
                                   onClick={() => handleUpdateStatus(b.id, "Cancelled")}
-                                  className="px-gutter-xs py-gutter-xs rounded border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant hover:bg-light-surface-container transition-colors"
+                                  className="px-gutter-xs py-gutter-xs rounded border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-50 transition-colors"
                                 >
                                   Cancel
                                 </button>

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireApiPermission } from "@/lib/auth/session";
 import {
@@ -79,6 +80,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: res.error }, { status: 409 });
     }
 
+    revalidatePath("/classes");
+    revalidatePath("/tracking");
+    revalidatePath("/admissions");
+    revalidatePath("/dashboard");
+    revalidatePath("/manager");
+    revalidatePath("/reports");
+
     return NextResponse.json(
       { booking: res.bookings[0], bookings: res.bookings },
       { status: 201 }
@@ -116,6 +124,13 @@ export async function PATCH(request: NextRequest) {
     if (!res) {
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
     }
+
+    revalidatePath("/classes");
+    revalidatePath("/tracking");
+    revalidatePath("/admissions");
+    revalidatePath("/dashboard");
+    revalidatePath("/manager");
+    revalidatePath("/reports");
 
     return NextResponse.json(res);
   } catch {
